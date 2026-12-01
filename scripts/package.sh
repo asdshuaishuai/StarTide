@@ -90,7 +90,9 @@ chmod 755 "$STAGE/skills/skill-router/scripts/skillctl-route.sh"
 cp "$ROOT/scripts/install.sh" "$STAGE/install.sh"
 chmod 755 "$STAGE/install.sh"
 cp "$ROOT/scripts/install.ps1" "$STAGE/install.ps1"
-cp "$ROOT/docs/INSTALL.md" "$STAGE/README.md"
+# The bundle README is the install page without its site front matter.
+awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm {print}' \
+    "$ROOT/docs/INSTALL.md" > "$STAGE/README.md"
 
 # -------------------------------------------------------------- the seal --
 if command -v sha256sum > /dev/null 2>&1; then

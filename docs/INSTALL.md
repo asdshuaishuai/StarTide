@@ -1,18 +1,23 @@
-# Installing StarTide
+---
+layout: default
+wrap: doc
+title: 安装
+---
 
-A StarTide bundle holds two things that belong together:
+# 安装 StarTide
+
+一体包里装的是**两样必须待在一起的东西**：
 
 ```
-bin/skillctl              the engine
-skills/skill-router/      the skill an agent loads to reach the engine
-install.sh                the installer (install.ps1 on Windows)
+bin/skillctl              引擎
+skills/skill-router/      agent 加载的那个 skill
+install.sh                安装脚本（Windows 上是 install.ps1）
 ```
 
-The skill's helper script looks for the engine at `../../bin/skillctl`, which
-is exactly where the bundle keeps it. The two are shipped as one artifact on
-purpose: an agent that finds the skill can always find the engine behind it.
+skill 的脚本在 `../../bin/skillctl` 找引擎，那正好是一体包放引擎的地方。
+两者打成同一个产物是有意的：**agent 能找到 skill，就一定能找到它背后的引擎**。
 
-## Install
+## 安装
 
 ```sh
 tar -xzf skillctl-linux-x64.tar.gz
@@ -20,67 +25,61 @@ cd skillctl-linux-x64
 ./install.sh
 ```
 
-The installer does three things:
+安装脚本做三件事：
 
-1. copies the engine to `~/.local/bin/skillctl` (`%LOCALAPPDATA%\Programs\skillctl\bin` on
-   Windows);
-2. copies the skill to `~/.agents/skills/skill-router`, the directory every
-   agent that follows the cross-agent convention can see;
-3. runs `skillctl agent-first`, which makes the router the agent's **first
-   move**: the only skill in the agent's own skills root, the routing rule in
-   its instruction file, and a hook that puts the rule in front of the model
-   on every prompt.
+1. 把引擎复制到 `~/.local/bin/skillctl`（Windows 是
+   `%LOCALAPPDATA%\Programs\skillctl\bin`）；
+2. 把 skill 复制到 `~/.agents/skills/skill-router`，也就是跨 agent 约定目录；
+3. 跑 `skillctl agent-first`，让路由 skill 成为 agent 的**第一步**——它成为 agent
+   自己 skills 目录里唯一的 skill，规则写进指令文件，再用一个 hook 每轮重申。
 
-Nothing is deleted. The agent's original skills directory is moved into
-`~/.skillctl/trash/`, and every skill it held is reachable again through the
-engine.
+**什么都不会删。** agent 原来的 skills 目录被移到 `~/.skillctl/trash/`，里面的每个
+skill 都还能通过引擎取回来。
 
-Options:
+选项：
 
 ```sh
-./install.sh --prefix /usr/local   # put the engine somewhere else
-./install.sh --no-agent            # install only, leave the agents alone
-./install.sh --uninstall           # take it back out
+./install.sh --prefix /usr/local   # 引擎装到别处
+./install.sh --no-agent            # 只装，不去动各个 agent
+./install.sh --uninstall           # 全部撤掉
 ```
 
-## What "agent first" means
+## 「agent first」是什么意思
 
-An agent that meets StarTide should ask the engine which skill it needs
-before it does anything else. Three layers make that stick, because no agent
-offers a single switch for it:
+一个碰上 StarTide 的 agent，应该在动手之前先问引擎它该用哪个 skill。三层叠起来
+才能让这件事稳定发生，因为没有 agent 提供这样一个开关：
 
-| Layer | Where | What it does |
+| 层 | 落在哪 | 作用 |
 |---|---|---|
-| the skill | the agent's own skills root | the router is the only skill there, so every skill decision has to go through the engine |
-| the instruction | `AGENTS.md` and friends | the routing rule is in the model's context before it picks anything |
-| the hook | the agent's settings file | a `UserPromptSubmit` hook puts the rule in front of the model on **every** prompt |
+| skill | agent 自己的 skills 根目录 | 里面只有路由 skill，于是每一次 skill 判断都只能过引擎 |
+| instruction | `AGENTS.md` 等指令文件 | 规则在模型做选择之前就已经在上下文里 |
+| hook | agent 的设置文件 | 一个 `UserPromptSubmit` hook，把规则塞回**每一轮** prompt 眼前 |
 
-The engine knows where each agent keeps those files. Agents it does not know
-get the skill layer only; the command says which layers it applied.
+引擎知道每个 agent 把这些文件放在哪。不认识的 agent 只装 skill 层，命令会如实
+报告装了几层。
 
-## Uninstall
+## 卸载
 
 ```sh
 ./install.sh --uninstall
 ```
 
-This takes the routing rule and the hook back out, removes the skill copy and
-the engine. The agents' original skills directories are still in the trash:
+它会撤掉规则与 hook、删掉 skill 副本和引擎。agent 原来的 skills 目录还在 trash 里：
 
 ```sh
-skillctl unlink --all      # put them back
-skillctl link              # or give the agents the full managed view
+skillctl unlink --all      # 原样放回去
+skillctl link              # 或者给 agent 完整的托管视图
 ```
 
-## Without the installer
+## 不用安装脚本也行
 
-The engine works on its own too:
+引擎自己就能用：
 
 ```sh
 cp bin/skillctl ~/.local/bin/
-skillctl doctor            # check the machine
-skillctl scan              # see what is there
-skillctl link              # hand the skills to the agents
-skillctl find "what I need" # rank the skills against an intent
-skillctl show <name>       # read one of them
+skillctl doctor             # 自检
+skillctl scan               # 看看磁盘上有什么
+skillctl link               # 把 skill 交给各个 agent
+skillctl find "我想要什么"   # 按意图排序
+skillctl show <name>        # 取回其中一个
 ```
