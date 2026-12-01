@@ -87,6 +87,10 @@ skillctl <command> [options]
 `--policy strict`（默认）替换 agent 的 skills 根目录；`--policy advisory` 只做
 instruction 与 hook 两层，agent 照旧能直接看到自己的技能。
 
+引擎只抢优先，不做闸门：hook 永远退出 0（退出 2 才是阻断）、注册时带
+`onError: "allow"`；strict 模式下还会在 view 里写一份 `SKILLCTL-INDEX.md`，把每个
+skill 名字映射到 `units/<id>`，引擎不可用时靠它兜底。
+
 hook 读 stdin 上的 hook 负载，从中取 `prompt` 再决定说不说：空 prompt、短于 8
 字节的续聊、以 `/` 开头的命令、已经包含 `skillctl` / `skill-router` 的 prompt
 一律沉默。取不到 prompt（例如手工在终端里跑）时按「说」处理。

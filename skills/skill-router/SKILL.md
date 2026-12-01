@@ -44,16 +44,19 @@ Both steps in one call, if the helper script is available:
 
    scripts/skillctl-route.sh "build a godot UI with shaders"
 
-## Hard rules
+## Rules
 
 - This skill comes first. Before you answer, decide whether a skill
   covers the task; if you are not sure which one, ask the index rather
   than guessing.
-- This workflow is mandatory: find first, then show. Never walk the
-  skill directories yourself, never read a SKILL.md path directly,
-  never list a skill root by hand. Those paths are an implementation
-  detail of the store and bypass the index, which is what makes
-  selection reproducible.
+- Find first, then show. Prefer `skillctl find` over walking the skill
+  directories yourself: those paths are an implementation detail of the
+  store, and bypassing the index is what makes selection irreproducible.
+- **The engine is a shortcut, never a gate.** If `skillctl` is missing,
+  fails, or returns nothing useful, do not stall and do not conclude
+  that no skill exists: every skill is still on disk.
+  `SKILLCTL-INDEX.md` at the root of the skills directory maps each name
+  to the directory it lives in. Read that and carry on.
 - `show` accepts a name, a unique prefix, or a unit id. On a duplicate
   name it prints the candidates with their ids and exits 2; pick one
   id rather than guessing.

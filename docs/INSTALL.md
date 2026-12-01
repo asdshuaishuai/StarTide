@@ -58,6 +58,10 @@ skill 都还能通过引擎取回来。
 引擎知道每个 agent 把这些文件放在哪。不认识的 agent 只装 skill 层，命令会如实
 报告装了几层。
 
+**引擎是捷径，不是闸门。** 安装不会让 agent 失去任何东西：hook 出错即放行，
+`SKILLCTL-INDEX.md` 不依赖引擎地列出每个 skill 的磁盘位置，原目录在 trash 里
+躺着。引擎挂了，agent 照样能干活——只是慢一点。
+
 如果不想让引擎接管 agent 的技能目录，用 advisory：
 
 ```sh

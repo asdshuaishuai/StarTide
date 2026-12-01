@@ -246,7 +246,7 @@ out=$(HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --json)
 check "the agent root becomes a link to the view" \
     "[ -L '$AFHOME/.zcode/skills' ]"
 check "the view holds exactly one skill" \
-    "[ \"\$(ls '$AFSTORE/views/zcode' | wc -l | tr -d ' ')\" = 1 ]"
+    "[ \"\$(find '$AFSTORE/views/zcode' -maxdepth 1 -type l | wc -l | tr -d ' ')\" = 1 ]"
 check "the one skill is the router" \
     "[ -f '$AFHOME/.zcode/skills/skill-router/SKILL.md' ]"
 check "the rule lands in the instruction file" \
@@ -277,9 +277,26 @@ check "the hook payload names its event" \
 check "the hook payload carries the rule" \
     "echo \"\$out\" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert \"skill-router\" in d[\"hookSpecificOutput\"][\"additionalContext\"]'"
 
+# The engine must never be a dead end: the view carries a plain index of
+# every skill the agent would have seen, and its paths work without us.
+check "the view carries a fallback index" \
+    "[ -f '$AFHOME/.zcode/skills/SKILLCTL-INDEX.md' ]"
+check "the fallback index names a skill" \
+    "grep -q '| alpha |' '$AFHOME/.zcode/skills/SKILLCTL-INDEX.md'"
+fallback_path=$(grep '| alpha |' "$AFHOME/.zcode/skills/SKILLCTL-INDEX.md" | awk -F'|' '{print $3}' | tr -d ' ')
+check "a fallback path is readable on its own" "[ -f '$fallback_path/SKILL.md' ]"
+check "the fallback index says nothing is deleted" \
+    "grep -q 'Nothing is ever deleted' '$AFHOME/.zcode/skills/SKILLCTL-INDEX.md'"
+
 # The router has to be able to reach the skills it replaced.
 out=$(HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" find alpha)
 check "the router still reaches the skills behind it" "echo \"\$out\" | grep -q '^alpha'"
+
+# A hook exits 2 to block; ours must never do that.
+printf '{"hook_event_name":"UserPromptSubmit","prompt":"do something long enough to route"}' | \
+    HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --hook > /dev/null
+rc=$?
+check "the hook never blocks a prompt" "[ $rc -eq 0 ]"
 
 # The hook must not talk over a continuation or an explicit command.
 out=$(printf '{"hook_event_name":"UserPromptSubmit","prompt":"\u7ee7\u7eed"}' | \

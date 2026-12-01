@@ -43,10 +43,11 @@
  */
 static const char ROUTING_RULE[] =
     "If a skill on this machine could cover the task, load the `skill-router` "
-    "skill and let the engine choose. Do not read, list or walk a skills "
-    "directory yourself: `skillctl find` is the only index, and opening a "
-    "SKILL.md directly bypasses it. A task that needs no skill needs no "
-    "routing; skip it.";
+    "skill and let the engine choose. Prefer `skillctl find` over walking a "
+    "skills directory yourself: it is the index, and opening a SKILL.md "
+    "directly bypasses it. A task that needs no skill needs no routing; skip "
+    "it. If `skillctl` is missing or returns nothing, do not stall: read "
+    "SKILLCTL-INDEX.md at the root of the skills directory and use it.";
 
 static const char INSTRUCTION_BLOCK[] =
     AF_BEGIN "\n"
@@ -58,8 +59,13 @@ static const char INSTRUCTION_BLOCK[] =
     "    skillctl find \"<what you are about to do>\"\n"
     "    skillctl show <name>\n"
     "\n"
-    "Do not read, list or walk a skills directory yourself: `skillctl find` is\n"
-    "the only index, and opening a SKILL.md directly bypasses it.\n"
+    "Prefer `skillctl find` over walking a skills directory yourself: it is the\n"
+    "index, and opening a SKILL.md directly bypasses it.\n"
+    "\n"
+    "`skillctl` is a shortcut, never a gate. If it is missing, fails, or\n"
+    "returns nothing, do not stall: every skill is still on disk, and\n"
+    "`SKILLCTL-INDEX.md` at the root of the skills directory maps each name to\n"
+    "its directory.\n"
     AF_END "\n";
 
 /* ------------------------------------------------------------ the skill */
@@ -192,6 +198,58 @@ static int link_agent_router(const sh_agent *agent, const char *hash, char **out
     else free(trash);
     free(view);
     return 1;
+}
+
+/*
+ * The engine must never be a dead end.  Before the view takes over, write a
+ * plain index next to it that maps every skill name to its directory, so if
+ * skillctl is missing or broken the agent - or the person looking over its
+ * shoulder - can still find everything on disk.  A regular file in the view
+ * is left alone by sh_view_sync, and the loader ignores it: only
+ * directories holding a SKILL.md are skills.
+ */
+static void write_fallback_index(const char *home, const sh_agent *agent,
+                                 const cli_link_list *links) {
+    if (cli_dry_run || links->count == 0) return;
+
+    char *view = sh_store_view_dir(home, agent->id);
+    char *path = sh_path_join(view, "SKILLCTL-INDEX.md");
+    free(view);
+    if (!path) return;
+
+    sh_jbuf b;
+    sh_jbuf_init(&b);
+    sh_jbuf_puts(&b, "# Skill index\n\n");
+    sh_jbuf_puts(&b, "Every skill on this machine, mapped to the directory it lives in.\n");
+    sh_jbuf_puts(&b, "`skillctl` is the fast way to search this; this file is the way that\n");
+    sh_jbuf_puts(&b, "does not depend on it.\n\n");
+    sh_jbuf_puts(&b, "| skill | directory |\n|---|---|\n");
+
+    for (size_t i = 0; i < links->count; i++) {
+        char *dir = sh_path_join(home, "units");
+        char *unit = sh_path_join(dir, links->items[i].id);
+        free(dir);
+        if (!unit) continue;
+        sh_jbuf_puts(&b, "| ");
+        sh_jbuf_puts(&b, links->items[i].name);
+        sh_jbuf_puts(&b, " | ");
+        sh_jbuf_puts(&b, unit);
+        sh_jbuf_puts(&b, " |\n");
+        free(unit);
+    }
+
+    char tail[512];
+    snprintf(tail, sizeof(tail),
+             "\n%zu skills. Regenerate with `skillctl agent-first`.\n\n"
+             "If a directory above is missing, the originals of this agent's own\n"
+             "skills directory were moved to `%s/trash/` when the view took over.\n"
+             "Nothing is ever deleted.\n",
+             links->count, home);
+    sh_jbuf_puts(&b, tail);
+
+    sh_write_file(path, b.data, b.len);
+    sh_jbuf_free(&b);
+    free(path);
 }
 
 /* --------------------------------------------------- the instruction file */
@@ -578,6 +636,11 @@ int cmd_agent_first(int argc, char **argv) {
     }
 
     if (hook_only) {
+        /*
+         * Exit 0 whatever happens.  A UserPromptSubmit hook that exits 2
+         * blocks the prompt, and a routing hint must never be able to stop
+         * somebody from working.  Silence is the safe failure.
+         */
         print_hook_payload();
         return 0;
     }
@@ -616,6 +679,19 @@ int cmd_agent_first(int argc, char **argv) {
         }
         if (!cli_dry_run) catalog_router(home, hash);
         cli_note("router skill ready: %s (%s)", ROUTER_SKILL_NAME, hash);
+    }
+
+    /* The full list of what each agent would have seen: it becomes the
+     * fallback index, and it is what the router has to be able to reach. */
+    const sh_unit **reps = NULL;
+    size_t rep_count = 0;
+    cli_catalog_units scratch;
+    memset(&scratch, 0, sizeof(scratch));
+    if (!remove) {
+        cli_unique_units(&scan, &reps, &rep_count);
+        char *catalog_path = sh_store_catalog_path(home);
+        cli_units_with_catalog(&reps, &rep_count, catalog_path, &scratch);
+        free(catalog_path);
     }
 
     sh_jw w;
@@ -669,6 +745,10 @@ int cmd_agent_first(int argc, char **argv) {
             failures++;
         } else if (!advisory) {
             linked++;
+            cli_link_list links =
+                cli_links_for_agent(&scan, reps, rep_count, agent, cfg->view_scope_all);
+            write_fallback_index(home, agent, &links);
+            cli_link_list_free(&links);
             cli_note("  %-12s %s -> %s (1 skill: %s)", agent->id, agent->root,
                      sh_store_view_dir(home, agent->id), ROUTER_SKILL_NAME);
         } else {
@@ -718,6 +798,8 @@ int cmd_agent_first(int argc, char **argv) {
     sh_jw_obj_end(&w);
     sh_jw_free(&w);
 
+    cli_catalog_units_free(&scratch);
+    cli_units_free(reps);
     sh_scan_result_free(&scan);
     free(hash);
 
