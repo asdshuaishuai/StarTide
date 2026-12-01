@@ -20,6 +20,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
 struct sh_dir {
     DIR *dir;
     char *base;
@@ -513,4 +517,25 @@ void sh_dir_close(sh_dir *d) {
     if (d->dir) closedir(d->dir);
     free(d->base);
     free(d);
+}
+
+int sh_self_path(char *out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+#if defined(__APPLE__)
+    uint32_t size = (uint32_t)cap;
+    if (_NSGetExecutablePath(out, &size) != 0) return 0;
+    /* The path may be relative or contain symlinks; make it absolute. */
+    char resolved[PATH_MAX];
+    if (realpath(out, resolved)) {
+        snprintf(out, cap, "%s", resolved);
+    }
+#elif defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", out, cap - 1);
+    if (n <= 0) return 0;
+    out[n] = '\0';
+#else
+    if (!realpath("/proc/self/exe", out)) return 0;
+#endif
+    return out[0] != '\0';
 }

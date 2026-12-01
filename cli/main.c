@@ -32,6 +32,7 @@ static void print_help(void) {
         "  find        rank skills against a free-text intent (skill router)\n"
         "  show        print the SKILL.md of one skill (on-demand fetch)\n"
         "  router-skill print (or --install) the router skill for agents\n"
+        "  agent-first  make the router skill the agent's first move\n"
         "  index       build the BM25F index over every skill body\n"
         "  embed       build the vector index for the configured model\n"
         "\n"
@@ -48,6 +49,10 @@ static void print_help(void) {
         "  --no-hash         skip content hashing (faster, less precise)\n"
         "  --meta            with show: name/description/path instead of the body\n"
         "  --install         with router-skill: write it into the agent root\n"
+        "  --script          with router-skill: print the helper script\n"
+        "  --level <1|2|3>   with agent-first: skill, +instruction, +hook\n"
+        "  --remove          with agent-first: take the rule back out\n"
+        "  --hook            with agent-first: print the hook payload (used by the agent)\n"
         "  --mode <m>        with find: auto, bm25, vector or hybrid\n"
         "  --explain         with find: show per-list ranks\n"
         "  --rerank          with find: re-order the top-20 (off by default)\n"
@@ -74,6 +79,7 @@ static int dispatch(int argc, char **argv) {
     if (strcmp(cmd, "find") == 0 || strcmp(cmd, "route") == 0) return cmd_find(argc, argv);
     if (strcmp(cmd, "show") == 0 || strcmp(cmd, "open") == 0) return cmd_show(argc, argv);
     if (strcmp(cmd, "router-skill") == 0) return cmd_router_skill(argc, argv);
+    if (strcmp(cmd, "agent-first") == 0) return cmd_agent_first(argc, argv);
     if (strcmp(cmd, "index") == 0) return cmd_index(argc, argv);
     if (strcmp(cmd, "embed") == 0) return cmd_embed(argc, argv);
 
@@ -108,7 +114,9 @@ int main(int argc, char **argv) {
             strcmp(a, "--stream") == 0 || strcmp(a, "--meta") == 0 ||
             strcmp(a, "--install") == 0 || strcmp(a, "--explain") == 0 ||
             strcmp(a, "--rebuild") == 0 || strcmp(a, "--if-stale") == 0 ||
-            strcmp(a, "--rerank") == 0 || strcmp(a, "--no-rerank") == 0) {
+            strcmp(a, "--rerank") == 0 || strcmp(a, "--no-rerank") == 0 ||
+            strcmp(a, "--script") == 0 || strcmp(a, "--remove") == 0 ||
+            strcmp(a, "--hook") == 0) {
             rest[rest_count++] = argv[i];
             continue;
         }
@@ -127,6 +135,15 @@ int main(int argc, char **argv) {
             continue;
         }
         if (strcmp(a, "--mode") == 0 && i + 1 < argc) {
+            rest[rest_count++] = argv[i];
+            rest[rest_count++] = argv[++i];
+            continue;
+        }
+        if (strncmp(a, "--level=", 8) == 0) {
+            rest[rest_count++] = argv[i];
+            continue;
+        }
+        if (strcmp(a, "--level") == 0 && i + 1 < argc) {
             rest[rest_count++] = argv[i];
             rest[rest_count++] = argv[++i];
             continue;

@@ -37,6 +37,15 @@ const char *sh_json_as_str(const sh_json *j);
 double sh_json_as_num(const sh_json *j);
 int sh_json_as_bool(const sh_json *j);
 
+/*
+ * Object iteration.  Editing another tool's settings file means keeping
+ * the keys we do not understand, so the tree has to be walkable and
+ * writable, not just readable.
+ */
+size_t sh_json_obj_count(const sh_json *obj);
+const char *sh_json_obj_key(const sh_json *obj, size_t i);
+const sh_json *sh_json_obj_val(const sh_json *obj, size_t i);
+
 /* Convenience: string value of key inside an object, or NULL. */
 const char *sh_json_obj_str(const sh_json *obj, const char *key);
 double sh_json_obj_num(const sh_json *obj, const char *key, double fallback);
@@ -81,6 +90,34 @@ void sh_jw_numf(sh_jw *w, double value);
 void sh_jw_bool(sh_jw *w, int value);
 void sh_jw_null(sh_jw *w);
 void sh_jw_raw(sh_jw *w, const char *json);
+
+/* ------------------------------------------------------------- editing */
+
+/* Builders.  The tree owns what it holds; sh_json_free releases it all. */
+sh_json *sh_json_new_obj(void);
+sh_json *sh_json_new_arr(void);
+sh_json *sh_json_new_str(const char *s);
+sh_json *sh_json_new_bool(int value);
+sh_json *sh_json_new_num(double value);
+
+/* Replace the value of key, or append it when the key is new. */
+void sh_json_obj_set(sh_json *obj, const char *key, sh_json *value);
+
+/* Drop a key.  Returns 1 when the key was there. */
+int sh_json_obj_remove(sh_json *obj, const char *key);
+
+/* Append to an array. */
+void sh_json_arr_push(sh_json *arr, sh_json *value);
+
+/* Remove the element at index i, freeing it.  Returns 1 when it existed. */
+int sh_json_arr_remove(sh_json *arr, size_t i);
+
+/*
+ * Write a tree back out.  Numbers keep the text they were parsed from, so
+ * a settings file that is read and written stays byte for byte the same
+ * in the parts we did not touch.
+ */
+void sh_json_write(const sh_json *j, sh_jbuf *b);
 
 #ifdef __cplusplus
 }

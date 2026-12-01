@@ -15,6 +15,19 @@
 extern "C" {
 #endif
 
+/*
+ * How an agent accepts a hook that injects context into the conversation
+ * before the model acts.  The shape of the settings file differs, so
+ * the engine writes each one the way that agent expects.
+ */
+typedef enum {
+    SH_HOOK_NONE = 0,
+    /* hooks.enabled + hooks.events.<Event> in the settings file. */
+    SH_HOOK_ZCODE = 1,
+    /* hooks.<Event> directly in the settings file. */
+    SH_HOOK_CLAUDE = 2
+} sh_hook_style;
+
 typedef struct {
     char *id;    /* short name, e.g. "zcode" */
     char *root;  /* absolute path of the agent's skills directory */
@@ -26,6 +39,18 @@ typedef struct {
     char *description;
     /* 1 when the agent came from the built-in whitelist. */
     int known;
+    /*
+     * The instruction file the agent reads for broad behaviour rules
+     * (AGENTS.md and friends), or NULL when it has none.  This is the
+     * layer where "route through the engine first" is written down.
+     */
+    char *instructions;
+    /*
+     * The settings file that can carry a hook, or NULL when the agent
+     * has no hook mechanism we know about.
+     */
+    char *hooks_config;
+    sh_hook_style hook_style;
 } sh_agent;
 
 /*
@@ -41,6 +66,11 @@ typedef struct {
     const char *description;
     /* Semicolon separated candidate paths, relative to the home. */
     const char *paths;
+    /* The instruction file, relative to the home, or NULL. */
+    const char *instructions;
+    /* The settings file that carries hooks, relative to the home. */
+    const char *hooks_config;
+    sh_hook_style hook_style;
 } sh_known_agent;
 
 /* The built-in whitelist.  Terminated by an entry with id == NULL. */
@@ -94,6 +124,15 @@ int sh_config_add_agent(sh_config *cfg, const char *id, const char *root, const 
 /* Add an agent with whitelist metadata (description, known flag). */
 int sh_config_add_agent_ex(sh_config *cfg, const char *id, const char *root, const char *label,
                            const char *description, int known);
+
+/*
+ * Add an agent with everything we know about it: the instruction file it
+ * reads and the settings file that can carry a hook.  Both are relative
+ * to the home directory, or absolute.
+ */
+int sh_config_add_agent_full(sh_config *cfg, const char *id, const char *root, const char *label,
+                             const char *description, int known, const char *instructions,
+                             const char *hooks_config, sh_hook_style hook_style);
 
 /* Add an extra root to an agent's view. */
 int sh_config_add_agent_include(sh_config *cfg, const char *id, const char *root);

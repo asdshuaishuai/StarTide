@@ -74,6 +74,12 @@ skillctl find "godot 状态机 敌人 巡逻"   # 路由
 skillctl show state-machine             # 取回正文
 ```
 
+想让别的 agent **先走路由**，一条命令：
+
+```bash
+skillctl agent-first                   # 路由 skill 成为 agent 的第一步
+```
+
 后悔了随时 `skillctl unlink`，原目录从 trash 原样恢复。
 
 安装桌面应用：
@@ -103,6 +109,13 @@ make app && open StarTide.app          # 或 make install 直接装进 /Applicat
 | `skillctl-alpha-*-linux-x86_64.tar.gz` | Linux x86_64 | 命令行 |
 | `skillctl-alpha-*-linux-aarch64.tar.gz` | Linux ARM64 | 命令行 |
 | `skillctl-alpha-*-windows-x86_64.zip` | Windows x86_64 | 命令行 |
+| `skillctl-bundle-alpha-*-macos-arm64.tar.gz` | macOS Apple Silicon | **一体包**：引擎 + 路由 skill + 安装脚本 |
+| `skillctl-bundle-alpha-*-linux-x86_64.tar.gz` | Linux x86_64 | **一体包**：引擎 + 路由 skill + 安装脚本 |
+| `skillctl-bundle-alpha-*-windows-x86_64.zip` | Windows x86_64 | **一体包**：引擎 + 路由 skill + 安装脚本 |
+
+> 「一体包」是**经典 skill 安装方式**的产物：引擎和那个「让 agent 先走路由」的
+> skill 装在同一个包里，skill 的脚本在 `../../bin/skillctl` 找引擎，两边拆不开。
+> 解压后 `./install.sh` 即可（Windows 是 `install.ps1`）。
 
 下载页：<https://github.com/asdshuaishuai/StarTide/releases>
 
@@ -114,8 +127,8 @@ make app && open StarTide.app          # 或 make install 直接装进 /Applicat
 
 ```
 make            # 引擎：产物在 build/skillctl
-make test       # 核心单元测试（130 项）
-./tests/e2e.sh  # 端到端测试（44 项，在临时目录里跑完整流程）
+make test       # 核心单元测试（147 项）
+./tests/e2e.sh  # 端到端测试（64 项，在临时目录里跑完整流程）
 make asan       # AddressSanitizer 构建 build/skillctl_asan
 make gui        # 编译 GUI（Rust / gpui-kit，产物 gui/target/release/startide）
 make app        # 在仓库根目录组装 StarTide.app（引擎随包）
@@ -263,17 +276,48 @@ Skill-Use 上正确激活率只有 0.11%（Gavel, 2609.15982）。一层渐进�
   真正不同的内容，调用方需要两条并列才能按 id 选一个
 - `find`/`show` 只读，不触碰磁盘上的 skill；`index` 只写 store 下的 `index/`
 
-### 给 agent 用
+### 给 agent 用：agent first
 
-配合同仓库的 `skills/skill-router/SKILL.md`（也可 `skillctl router-skill` 直接
-打印）：
+StarTide 接进别的 agent，靠的**就是一个 skill**。这个 skill 要做的不是「多一个
+skill」，而是**当 agent 的第一步**——它先于任何别的判断发生，然后由它驱动 CLI
+去做路由。
+
+问题是：**没有任何 agent 提供「优先级 / 首调用」这个开关**。ZCode 的 skill 加载器
+里没有 `priority`、`agentFirst` 之类的字段（我们查过当前版本的加载器源码），
+它只认三件事：目录优先级（同名 skill 先到先得）、frontmatter 里的
+`name`/`description`/`when_to_use`（给模型看的触发语）、以及 hook。
+
+所以「强制 agent first」只能分层做，一层一层叠上去：
+
+| 层 | 落在哪 | 作用 |
+|---|---|---|
+| **skill** | agent 自己的 skills 根目录 | 里面**只有**路由 skill 一个条目，别的 skill 全部进 store。于是 agent 没有任何别的 skill 可选，**每一次 skill 判断都只能过引擎** |
+| **instruction** | agent 的指令文件（`AGENTS.md` / `CLAUDE.md` / …） | 把「先路由再动手」的规则写进模型上下文，模型在做任何选择之前就知道这条规则 |
+| **hook** | agent 的设置文件 | 注册一个 `UserPromptSubmit` hook，**每一轮 prompt** 都把规则塞回模型眼前——规则是被反复重申的，不是靠模型自己记住 |
+
+一条命令装齐：
 
 ```bash
-skillctl router-skill --install   # 写进共享的 ~/.agents/skills/skill-router/
+skillctl agent-first            # 三层全上（默认）
+skillctl agent-first --level 1  # 只留 skill 层
+skillctl agent-first --level 2  # skill + instruction
+skillctl agent-first --remove   # 全部撤掉
 ```
 
-这个 skill 里写死了强制规则：**必须先 `find` 再 `show`，禁止自己遍历 skill 目录
-或直接读 SKILL.md 路径**——那些路径是 store 的实现细节，绕过索引会让选择不可复现。
+命令会自己认每个 agent 的指令文件在哪、hook 该写进哪个设置文件（ZCode 是
+`~/.zcode/cli/config.json` 的 `hooks.events`，Claude Code 是
+`~/.claude/settings.json` 的 `hooks`），**只改自己的那几行，别人的设置原样保留**。
+
+hook 调的就是引擎自己：`skillctl agent-first --hook` 输出一段
+`{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"…"}}`，
+没有额外脚本要维护。
+
+> 有一层是我们管不到的：**插件缓存里的 skill**。loader 会自己扫
+> `~/.zcode/cli/plugins/cache/`，那是只读的第三方目录，我们不去动它。所以
+> 「agent 只看得到一个 skill」指的是它自己那个 skills 根目录。
+
+被移走的目录**不会消失**：进 `~/.skillctl/trash/`，`skillctl link` 一条命令就能把
+完整视图还回去。
 
 ---
 
@@ -392,6 +436,7 @@ Windows 后端（`FindFirstFileW` / `CreateSymbolicLinkW` / `MoveFileExW`，
 | 文档 | 内容 |
 |---|---|
 | **[docs/USAGE.md](docs/USAGE.md)** | **使用手册**：安装、上手、日常操作、路由工作流、GUI、排错 |
+| **[docs/INSTALL.md](docs/INSTALL.md)** | **一体包安装**：引擎与路由 skill 绑在一起、经典安装脚本、agent first 三层 |
 | [docs/CLI.md](docs/CLI.md) | 命令、全局选项、环境变量、`--json` 形状、退出码、store 布局 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块职责、三条数据流、七条不变量、测试分层 |
 | [docs/THEMES.md](docs/THEMES.md) | 四套设计语言的 token、约束与控件命名姿态 |

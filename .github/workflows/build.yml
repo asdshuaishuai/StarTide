@@ -275,11 +275,57 @@ jobs:
           path: dist/StarTide-*
           if-no-files-found: warn
 
+  # --------------------------------------------------------------- bundle
+  # The classic artifact: the engine and the skill that teaches an agent
+  # to use it, shipped as one bundle with an installer.
+  bundle:
+    name: bundle (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macos-arm64
+            os: macos-latest
+          - label: linux-x86_64
+            os: ubuntu-latest
+          - label: windows-x86_64
+            os: windows-latest
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: build the engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION#v}"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release "-DSKILLCTL_VERSION=${VERSION}"
+          cmake --build build --config Release -j 4
+
+      - name: assemble the bundle
+        shell: bash
+        env:
+          SKILLCTL_BIN: ${{ runner.os == 'Windows' && 'build/Release/skillctl.exe' || 'build/skillctl' }}
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION#v}"
+          bash scripts/package.sh --out dist --version "${VERSION}" \
+            --name "skillctl-bundle-${VERSION}-${{ matrix.label }}"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
+
   # -------------------------------------------------------------- release
   release:
     name: publish the release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [cli, app]
+    needs: [cli, app, bundle]
     runs-on: ubuntu-latest
     permissions:
       contents: write

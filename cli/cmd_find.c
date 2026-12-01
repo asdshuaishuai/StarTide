@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "cli.h"
+#include "router_skill.h"
 #include "sh_fs.h"
 #include "sh_index.h"
 #include "sh_json.h"
@@ -103,58 +104,8 @@
  */
 #define FIND_EXP_MIN_LEXICAL 5
 
-/* The router skill taught to agents. Kept in the binary so a PATH-only
- * install can emit it without shipping extra files. */
-static const char *ROUTER_SKILL =
-    "---\n"
-    "name: skill-router\n"
-    "description: >-\n"
-    "  Find and load the right skill on demand instead of keeping every\n"
-    "  skill description in context. Use when you need a skill but are\n"
-    "  not sure which one, or when the skill catalog is too large to load.\n"
-    "---\n"
-    "\n"
-    "# Skill Router\n"
-    "\n"
-    "The skill catalog on this machine is indexed by `skillctl`. Resolve an\n"
-    "intent to a skill, then read only that skill. Two calls, minimal context.\n"
-    "\n"
-    "## 1. Rank candidates by intent\n"
-    "\n"
-    "   skillctl find \"build a godot UI with shaders\"\n"
-    "   skillctl find --json --limit 5 \"deploy macos app\"\n"
-    "   skillctl find --mode bm25 \"exact wording I expect in the body\"\n"
-    "\n"
-    "Modes: auto (default: BM25F over skill bodies plus the metadata\n"
-    "list), bm25, hybrid (adds the dense list), vector. --explain adds\n"
-    "per-list ranks so a wrong hit is diagnosable. Output is one line\n"
-    "per hit, capped at 8 by default.\n"
-    "\n"
-    "auto deliberately stays lexical: a dense list only helps when the\n"
-    "encoder actually reads the corpus. Use --mode hybrid after installing\n"
-    "a bilingual model (see README).\n"
-    "\n"
-    "## 2. Fetch the winner on demand\n"
-    "\n"
-    "   skillctl show <name>            # prints its SKILL.md\n"
-    "   skillctl show <name> --meta     # name/description/path only\n"
-    "\n"
-    "## Hard rules\n"
-    "\n"
-    "- This workflow is mandatory: find first, then show. Never walk the\n"
-    "  skill directories yourself, never read a SKILL.md path directly,\n"
-    "  never list a skill root by hand. Those paths are an implementation\n"
-    "  detail of the store and bypass the index, which is what makes\n"
-    "  selection reproducible.\n"
-    "- `show` accepts a name, a unique prefix, or a unit id. On a duplicate\n"
-    "  name it prints the candidates with their ids and exits 2; pick one\n"
-    "  id rather than guessing.\n"
-    "- One intent per call. Use --limit to keep output small.\n"
-    "- If nothing matches, rephrase with the domain vocabulary the skill\n"
-    "  itself would use (engine, language, artifact) before concluding that\n"
-    "  no skill exists.\n"
-    "- A stale index is still usable; `skillctl index` refreshes it.\n";
-
+/* The router skill taught to agents lives in router_skill.c, so the
+ * engine can install it as a unit. */
 
 /*
  * Bilingual thesaurus for query expansion (Manning/Raghavan/Schuetze,
@@ -1078,12 +1029,20 @@ int cmd_show(int argc, char **argv) {
 
 int cmd_router_skill(int argc, char **argv) {
     int install = 0;
+    int script = 0;
 
-    for (int i = 1; i < argc; i++)
+    for (int i = 0; i < argc; i++) {
         if (strcmp(argv[i], "--install") == 0) install = 1;
+        if (strcmp(argv[i], "--script") == 0) script = 1;
+    }
+
+    if (script) {
+        fputs(ROUTER_SCRIPT_SH, stdout);
+        return 0;
+    }
 
     if (!install) {
-        fputs(ROUTER_SKILL, stdout);
+        fputs(ROUTER_SKILL_MD, stdout);
         return 0;
     }
 
@@ -1091,6 +1050,7 @@ int cmd_router_skill(int argc, char **argv) {
         const sh_config *cfg = cli_config();
         const char *root = NULL;
         char *dir;
+        char *scripts;
         char *path;
         sh_fs_status st;
 
@@ -1106,23 +1066,40 @@ int cmd_router_skill(int argc, char **argv) {
             return 1;
         }
 
-        dir = sh_path_join(root, "skill-router");
-        st = sh_mkdir_p(dir);
+        dir = sh_path_join(root, ROUTER_SKILL_NAME);
+        scripts = sh_path_join(dir, "scripts");
+        st = sh_mkdir_p(scripts);
         if (st != SH_FS_OK) {
-            fprintf(stderr, "skillctl: cannot create %s\n", dir);
+            fprintf(stderr, "skillctl: cannot create %s\n", scripts);
             free(dir);
+            free(scripts);
             return 1;
         }
         path = sh_path_join(dir, "SKILL.md");
-        st = sh_write_file(path, ROUTER_SKILL, strlen(ROUTER_SKILL));
+        st = sh_write_file(path, ROUTER_SKILL_MD, strlen(ROUTER_SKILL_MD));
         if (st != SH_FS_OK) {
             fprintf(stderr, "skillctl: cannot write %s\n", path);
             free(dir);
+            free(scripts);
             free(path);
             return 1;
         }
-        printf("installed router skill: %s\n", path);
+        free(path);
+        path = sh_path_join(scripts, "skillctl-route.sh");
+        st = sh_write_file(path, ROUTER_SCRIPT_SH, strlen(ROUTER_SCRIPT_SH));
+        if (st != SH_FS_OK) {
+            fprintf(stderr, "skillctl: cannot write %s\n", path);
+            free(dir);
+            free(scripts);
+            free(path);
+            return 1;
+        }
+        printf("installed router skill: %s\n", dir);
+        printf("note: this copies the skill next to the others. Run 'skillctl agent-first'\n");
+        printf("      to make it the agent's first move instead.\n");
+        printf("      instead to make it the only skill the agent sees.\n");
         free(dir);
+        free(scripts);
         free(path);
     }
     return 0;

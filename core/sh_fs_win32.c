@@ -878,4 +878,13 @@ void sh_dir_close(sh_dir *d) {
     free(d);
 }
 
+int sh_self_path(char *out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    DWORD n = GetModuleFileNameA(NULL, out, (DWORD)cap);
+    if (n == 0 || n >= cap) return 0;
+    out[n] = '\0';
+    return 1;
+}
+
 #endif /* _WIN32 */

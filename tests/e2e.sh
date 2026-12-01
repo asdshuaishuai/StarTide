@@ -170,6 +170,10 @@ check "an unknown name exits nonzero" "[ $rc -ne 0 ]"
 check "router-skill emits a skill" "grep -q 'name: skill-router' '$WORK/router.md'"
 "$BIN" router-skill --install > /dev/null
 check "router-skill --install lands in the shared root" "[ -f '$FIX/.agents/skills/skill-router/SKILL.md' ]"
+check "the embedded skill is the repo file" \
+    "diff -q <('$BIN' router-skill) '$ROOT/skills/skill-router/SKILL.md' > /dev/null"
+check "the embedded helper is the repo file" \
+    "diff -q <('$BIN' router-skill --script) '$ROOT/skills/skill-router/scripts/skillctl-route.sh' > /dev/null"
 
 # ------------------------------------------------------------------ gc --
 echo "gc"
@@ -222,6 +226,76 @@ check "--rerank runs without breaking the answer" "echo \"\$out\" | grep -q 'bod
 out=$(HOME="$PHOME" SKILLCTL_HOME="$PSTORE" "$BIN" doctor --json)
 check "doctor reports a vector backend field" "echo \"\$out\" | grep -q 'vector_backend'"
 check "doctor reports vectors_match_encoder" "echo \"\$out\" | grep -q 'vectors_match_encoder'"
+
+# ----------------------------------------------------------- agent-first --
+# The router has to become the agent's first move: the skill itself, the
+# rule in the instruction file, and a hook that puts the rule in front of
+# the model on every prompt.
+echo "agent-first"
+AFHOME="$WORK/af-home"
+AFSTORE="$WORK/af-store"
+mkdir -p "$AFHOME/.zcode/skills/alpha" "$AFHOME/.zcode/cli" "$AFHOME/.claude/skills/gamma"
+printf -- '---\nname: alpha\ndescription: The alpha skill\n---\n\nbody\n' \
+    > "$AFHOME/.zcode/skills/alpha/SKILL.md"
+printf -- '---\nname: gamma\ndescription: The gamma skill\n---\n\nbody\n' \
+    > "$AFHOME/.claude/skills/gamma/SKILL.md"
+printf '{\n  "skills": { "enabled": true }\n}\n' > "$AFHOME/.zcode/cli/config.json"
+printf '{\n  "model": "opus"\n}\n' > "$AFHOME/.claude/settings.json"
+
+out=$(HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --json)
+check "the agent root becomes a link to the view" \
+    "[ -L '$AFHOME/.zcode/skills' ]"
+check "the view holds exactly one skill" \
+    "[ \"\$(ls '$AFSTORE/views/zcode' | wc -l | tr -d ' ')\" = 1 ]"
+check "the one skill is the router" \
+    "[ -f '$AFHOME/.zcode/skills/skill-router/SKILL.md' ]"
+check "the rule lands in the instruction file" \
+    "grep -q 'skillctl:agent-first:begin' '$AFHOME/.zcode/AGENTS.md'"
+check "the rule names the engine" \
+    "grep -q 'skillctl find' '$AFHOME/.zcode/AGENTS.md'"
+check "the hook is registered" \
+    "grep -q 'UserPromptSubmit' '$AFHOME/.zcode/cli/config.json'"
+check "the settings file keeps what it had" \
+    "grep -q '\"enabled\": true' '$AFHOME/.zcode/cli/config.json'"
+check "the claude agent gets its own hook shape" \
+    "grep -q 'UserPromptSubmit' '$AFHOME/.claude/settings.json'"
+check "the claude settings keep their model" \
+    "grep -q 'opus' '$AFHOME/.claude/settings.json'"
+
+# Running it again must not pile up hooks.
+HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first > /dev/null
+count=$(python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1]))
+print(len(d["hooks"]["events"]["UserPromptSubmit"]))' "$AFHOME/.zcode/cli/config.json")
+check "a second run does not duplicate the hook" "[ '$count' = 1 ]"
+
+# The hook has to answer in the shape an agent expects.
+out=$(HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --hook)
+check "the hook payload names its event" \
+    "echo \"\$out\" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d[\"hookSpecificOutput\"][\"hookEventName\"]==\"UserPromptSubmit\"'"
+check "the hook payload carries the rule" \
+    "echo \"\$out\" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert \"skill-router\" in d[\"hookSpecificOutput\"][\"additionalContext\"]'"
+
+# The router has to be able to reach the skills it replaced.
+out=$(HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" find alpha)
+check "the router still reaches the skills behind it" "echo \"\$out\" | grep -q '^alpha'"
+
+# Taking it back out leaves the user's own settings alone.
+HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --remove > /dev/null
+check "the rule is gone from the instruction file" \
+    "! grep -q 'skillctl:agent-first:begin' '$AFHOME/.zcode/AGENTS.md'"
+check "the hook is gone from the settings" \
+    "! grep -q 'UserPromptSubmit' '$AFHOME/.zcode/cli/config.json'"
+check "the settings file keeps what it had" \
+    "grep -q '\"enabled\": true' '$AFHOME/.zcode/cli/config.json'"
+check "the claude settings keep their model" \
+    "grep -q 'opus' '$AFHOME/.claude/settings.json'"
+
+# The full view comes back with a plain link.
+HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" link > /dev/null
+check "link gives the agent its skills back" \
+    "[ -f '$AFHOME/.zcode/skills/alpha/SKILL.md' ]"
 
 echo
 printf '%d passed, %d failed\n' "$pass" "$fail"

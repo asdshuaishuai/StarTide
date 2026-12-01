@@ -127,6 +127,13 @@ int64_t sh_now(void);
 /* Process id, used to make temporary names unique. */
 int sh_process_id(void);
 
+/*
+ * Absolute path of the running executable.  The hook we install into an
+ * agent has to call this binary by an absolute path, because the agent's
+ * environment is not the shell's.  Returns 0 on success.
+ */
+int sh_self_path(char *out, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

@@ -13,57 +13,6 @@ static int scope_is_all(const sh_config *cfg) {
     return cfg->view_scope_all;
 }
 
-/* Scan, then make sure every unit is in the store. */
-static int scan_and_import(sh_scan_result *scan, size_t *imported, size_t *present) {
-    const sh_config *cfg = cli_config();
-    const char *home = cli_store_home();
-
-    if (!cli_dry_run) sh_store_init(home);
-
-    sh_scan_opts opts;
-    memset(&opts, 0, sizeof(opts));
-    opts.config = cfg;
-    opts.compute_hash = 1;
-    sh_scan_run(&opts, scan);
-
-    char *catalog_path = sh_store_catalog_path(home);
-    sh_catalog cat;
-    sh_catalog_load(&cat, catalog_path);
-
-    for (size_t i = 0; i < scan->count; i++) {
-        const sh_unit *u = &scan->units[i];
-        if (!u->hash) continue;
-
-        sh_catalog_entry *e = sh_catalog_upsert(&cat, u->hash);
-        if (e) {
-            if (u->name) { free(e->name); e->name = strdup(u->name); }
-            if (u->description) { free(e->description); e->description = strdup(u->description); }
-            e->size = u->size;
-            e->file_count = u->file_count;
-            if (u->mtime > e->mtime) e->mtime = u->mtime;
-            sh_catalog_add_source(e, u->path);
-        }
-
-        if (sh_store_has_unit(home, u->hash)) {
-            (*present)++;
-            if (e) e->in_store = 1;
-            continue;
-        }
-        if (cli_dry_run) { (*imported)++; continue; }
-        char *stored = NULL;
-        if (sh_store_import(home, u->path, u->hash, &stored) == SH_FS_OK) {
-            (*imported)++;
-            if (e) e->in_store = 1;
-        }
-        free(stored);
-    }
-
-    if (!cli_dry_run) sh_catalog_save(&cat, catalog_path);
-    free(catalog_path);
-    sh_catalog_free(&cat);
-    return 0;
-}
-
 int cmd_link(int argc, char **argv) {
     (void)argc;
     (void)argv;
@@ -74,7 +23,7 @@ int cmd_link(int argc, char **argv) {
     cli_note("Scanning and importing into %s ...", home);
     sh_scan_result scan;
     size_t imported = 0, present = 0;
-    scan_and_import(&scan, &imported, &present);
+    cli_scan_and_import(&scan, &imported, &present);
     cli_note("%zu imported, %zu already present.", imported, present);
 
     const sh_unit **reps = NULL;
@@ -267,7 +216,7 @@ int cmd_sync(int argc, char **argv) {
     cli_note("Scanning and importing...");
     sh_scan_result scan;
     size_t imported = 0, present = 0;
-    scan_and_import(&scan, &imported, &present);
+    cli_scan_and_import(&scan, &imported, &present);
     cli_note("%zu imported, %zu already present.", imported, present);
 
     const sh_unit **reps = NULL;

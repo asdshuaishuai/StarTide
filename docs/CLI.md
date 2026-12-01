@@ -28,6 +28,9 @@ skillctl <command> [options]
 | `--scope <own\|all>` | view 内容：仅该 agent 自己的技能，或全部技能 |
 | `--stream` | `scan` 专用：逐行 JSON 进度事件 |
 | `--no-hash` | `scan` 专用：跳过内容哈希（更快，去重更粗） |
+| `--level <1\|2\|3>` | `agent-first` 专用：skill 层 / +instruction 层 / +hook 层（默认 3） |
+| `--remove` | `agent-first` 专用：把规则和 hook 撤掉 |
+| `--hook` | `agent-first` 专用：打印 hook 负载（agent 回调时用） |
 | `--version` / `--help` | 版本 / 帮助 |
 
 ## 环境变量
@@ -70,7 +73,28 @@ skillctl <command> [options]
 |---|---|---|---|
 | `find`（别名 `route`） | 按意图排序技能（BM25F 正文 + 元数据启发式 + 可选稠密，RRF 融合）。默认输出前 8 条 | `--mode auto\|bm25\|vector\|hybrid`、`--explain`、`--rerank`、`--limit`、`--json` | 0；`--mode vector` 无向量时 1 |
 | `show`（别名 `open`） | 取回某个技能的 `SKILL.md`（按需加载）。接受名字、唯一前缀或 unit id | `--meta`（只给元信息）、`--json` | 2 = 名字歧义；1 = 读不到文件 |
-| `router-skill` | 打印（或 `--install` 写入 `~/.agents/skills/skill-router/`）路由技能本身 | `--install` | 1 = 写不进去 |
+| `router-skill` | 打印（或 `--install` 写入 `~/.agents/skills/skill-router/`）路由技能本身 | `--install`、`--script` | 1 = 写不进去 |
+| `agent-first` | 让路由 skill 成为 agent 的**第一步**：skill 层（agent 根目录只留路由 skill）+ instruction 层（规则写进 `AGENTS.md` 等指令文件）+ hook 层（`UserPromptSubmit` 每轮重申规则） | `--level 1\|2\|3`、`--remove`、`--hook`、`--agent`、`--dry-run`、`--json` | 1 = 有 agent 失败 |
+
+### agent first 三层
+
+| 层 | 落到哪 | 做什么 |
+|---|---|---|
+| skill | agent 自己的 skills 根目录（view 里只有路由 skill 一个条目） | agent 没有别的 skill 可选，每次 skill 判断只能过引擎 |
+| instruction | agent 的指令文件：`~/.zcode/AGENTS.md`、`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`、`~/.qwen/QWEN.md` | 规则进模型上下文；写入的块由 `<!-- skillctl:agent-first:begin -->` / `end` 标记，可重复执行、原地替换，别人的内容不动 |
+| hook | `~/.zcode/cli/config.json` 的 `hooks.events.UserPromptSubmit`（ZCode）/ `~/.claude/settings.json` 的 `hooks.UserPromptSubmit`（Claude Code） | 每轮 prompt 把规则塞回模型眼前 |
+
+hook 调的就是引擎自己：注册的命令是 `<引擎绝对路径> agent-first --hook`，输出
+
+```json
+{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"…"}}
+```
+
+`--remove` 会把 instruction 块与 hook 撤掉，并把设置文件恢复成原来的样子（只动
+自己那几行）。agent 的完整 skills 视图用 `skillctl link` 恢复。
+
+> 插件缓存里的 skill 不受我们控制：loader 自己会扫 `~/.zcode/cli/plugins/cache/`，
+> 那是只读的第三方目录。「只剩一个 skill」指的是 agent 自己那个 skills 根目录。
 
 ## `--json` 输出形状
 
@@ -114,6 +138,23 @@ skillctl <command> [options]
 ```json
 {"ok":true,"vectors":766,"dim":320}
 ```
+
+**`agent-first --json`**：
+
+```json
+{"command":"agent-first","dry_run":false,"remove":false,"level":3,
+ "skill":"skill-router","id":"<sha256>","imported":714,
+ "agents":[{"id":"zcode","root":"/Users/you/.zcode/skills","skill":"linked",
+            "instructions":"written","instructions_path":"/Users/you/.zcode/AGENTS.md",
+            "hook":"registered","hook_path":"/Users/you/.zcode/cli/config.json",
+            "backup":"/Users/you/.skillctl/trash/zcode-1751…"}],
+ "linked":2,"failures":0}
+```
+
+`instructions` 取值：`written` / `removed` / `unsupported`（这个 agent 没有指令文件）
+/ `skipped`（层数没到）/ `failed`。
+`hook` 取值：`registered` / `removed` / `unsupported`（这个 agent 没有 hook 机制）/
+`skipped` / `failed`。
 
 **`doctor --json`** 额外包含向量路字段：
 

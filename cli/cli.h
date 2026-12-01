@@ -35,6 +35,12 @@ void cli_error(const char *fmt, ...);
 /* Human readable byte counts. */
 void cli_format_bytes(uint64_t bytes, char *out, size_t out_len);
 
+/*
+ * Scan the machine and make sure every unit is in the store, recording
+ * them in the catalog.  Shared by link, sync and agent-first.
+ */
+int cli_scan_and_import(sh_scan_result *scan, size_t *imported, size_t *present);
+
 /* ---------------------------------------------------------- link plan */
 
 typedef struct {
@@ -88,6 +94,7 @@ int cmd_scan(int argc, char **argv);
 int cmd_find(int argc, char **argv);
 int cmd_show(int argc, char **argv);
 int cmd_router_skill(int argc, char **argv);
+int cmd_agent_first(int argc, char **argv);
 int cmd_index(int argc, char **argv);
 int cmd_embed(int argc, char **argv);
 int cmd_catalog(int argc, char **argv);

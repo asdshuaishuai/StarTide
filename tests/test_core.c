@@ -250,6 +250,76 @@ static void test_json(void) {
     sh_jw_free(&w);
 }
 
+/*
+ * The engine edits other tools' settings files, so the JSON tree has to
+ * survive a round trip with everything it did not touch left alone.
+ */
+static void test_json_editing(void) {
+    const char *text =
+        "{\n"
+        "  \"model\": \"opus\",\n"
+        "  \"hooks\": { \"enabled\": true },\n"
+        "  \"ratio\": 0.50\n"
+        "}";
+    sh_json *j = sh_json_parse(text, strlen(text));
+    CHECK(j != NULL, "settings should parse");
+
+    /* Walk the object. */
+    CHECK(sh_json_obj_count(j) == 3, "three top level keys");
+    CHECK_STR(sh_json_obj_key(j, 0), "model");
+    CHECK_STR(sh_json_obj_key(j, 2), "ratio");
+
+    /* Add something without losing what was there. */
+    sh_json *hooks = (sh_json *)sh_json_obj_get(j, "hooks");
+    sh_json *events = sh_json_new_obj();
+    sh_json *groups = sh_json_new_arr();
+    sh_json *group = sh_json_new_obj();
+    sh_json *list = sh_json_new_arr();
+    sh_json *hook = sh_json_new_obj();
+    sh_json_obj_set(hook, "type", sh_json_new_str("process"));
+    sh_json_obj_set(hook, "command", sh_json_new_str("/bin/skillctl"));
+    sh_json_arr_push(list, hook);
+    sh_json_obj_set(group, "hooks", list);
+    sh_json_arr_push(groups, group);
+    sh_json_obj_set(events, "UserPromptSubmit", groups);
+    sh_json_obj_set(hooks, "events", events);
+
+    sh_jbuf buf;
+    sh_jbuf_init(&buf);
+    sh_json_write(j, &buf);
+    const char *out = buf.data;
+    CHECK(strstr(out, "\"model\": \"opus\"") != NULL, "the model survives");
+    CHECK(strstr(out, "\"enabled\": true") != NULL, "the switch survives");
+    CHECK(strstr(out, "0.50") != NULL, "a number keeps the text it was written as");
+    CHECK(strstr(out, "\"UserPromptSubmit\"") != NULL, "the new hook is in");
+    sh_jbuf_free(&buf);
+
+    /* Putting the same value back must not free it. */
+    sh_json *events_again = (sh_json *)sh_json_obj_get(j, "hooks");
+    sh_json_obj_set(events_again, "events", (sh_json *)sh_json_obj_get(events_again, "events"));
+    CHECK(sh_json_obj_get(events_again, "events") != NULL, "setting a value on itself is safe");
+
+    /* Take it back out. */
+    CHECK(sh_json_obj_remove((sh_json *)sh_json_obj_get(j, "hooks"), "events") == 1,
+          "the events key is removed");
+    CHECK(sh_json_obj_get((sh_json *)sh_json_obj_get(j, "hooks"), "events") == NULL,
+          "events is gone");
+    CHECK(sh_json_obj_remove((sh_json *)sh_json_obj_get(j, "hooks"), "events") == 0,
+          "removing it twice reports nothing to do");
+
+    /* Arrays can be shortened. */
+    sh_json *arr = sh_json_new_arr();
+    sh_json_arr_push(arr, sh_json_new_str("a"));
+    sh_json_arr_push(arr, sh_json_new_str("b"));
+    CHECK(sh_json_arr_len(arr) == 2, "two entries");
+    CHECK(sh_json_arr_remove(arr, 0) == 1, "the first entry is removed");
+    CHECK(sh_json_arr_len(arr) == 1, "one entry left");
+    CHECK_STR(sh_json_as_str(sh_json_arr_get(arr, 0)), "b");
+    sh_json_free(arr);
+
+    sh_json_free(j);
+}
+
 static void test_fs_basics(void) {
     const char *tmp = "/tmp/skillctl_test_fs";
     sh_remove_tree(tmp);
@@ -772,6 +842,7 @@ int main(void) {
     test_yaml_key_order();
     test_hash();
     test_json();
+    test_json_editing();
     test_route();
     test_text_tokenizer();
     test_text_shingles();

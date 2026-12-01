@@ -79,6 +79,23 @@ show <name|id> ──► store units/<id>/SKILL.md（或回退到首个 source�
                 ──► 同名多条时列出候选 + 退出码 2
 ```
 
+**接入 agent（agent first）**
+
+```
+skillctl agent-first
+  ├─ skill 层：views/<agent> 只放路由 skill 一个条目
+  │             agent 根 rename 进 trash，根换成指向 view 的软链
+  ├─ instruction 层：规则写进 agent 的指令文件（AGENTS.md 等）
+  │                  带 <!-- skillctl:agent-first:begin/end --> 标记，可重复执行
+  └─ hook 层：在 agent 的设置文件里注册 UserPromptSubmit
+              命令 = "<引擎绝对路径> agent-first --hook"
+              输出 = {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit",…}}
+```
+
+没有 agent 提供「优先级 / 首调用」开关（ZCode 的加载器里没有 `priority`、
+`agentFirst` 之类的字段），所以这层不是靠一个键做到的，是靠三层叠上去的：模型
+唯一看得见的 skill 就是路由 skill；规则在上下文里；规则每轮被重申一次。
+
 ## 不变量
 
 这些是设计约束，改动时不应破坏：
@@ -90,13 +107,14 @@ show <name|id> ──► store units/<id>/SKILL.md（或回退到首个 source�
 5. **索引期去重**：正文 5-gram shingle Jaccard ≥ 0.8 的变体合并为一个文档，记 `variants`；`find` 不按名字再合并——剩下的同名是真正不同的内容。
 6. **模型可替换但不可混用**：`vectors.bin` 带模型指纹，换模型必须重跑 `embed`。
 7. **降级而非失败**：无索引→元数据启发式；无模型→跳过稠密路；无 ONNX/llama.cpp→编译期空实现。`find` 永远可用。
+8. **不改别人的配置**：`agent-first` 只往 agent 的设置文件里写自己那几行，别人写的键、别人写的 hook 一行不动；写之前先读回来、按原样序列化（数字保留原文本）。
 
 ## 测试
 
 | 层 | 位置 | 覆盖 |
 |---|---|---|
-| 单元 | `tests/test_core.c`（130 项） | 路径、YAML（block scalar/引号/CRLF）、SHA-256 向量、JSON、扫描权限、树哈希稳定性、路由排序与同名歧义、分词/去重/profile、BM25F 手算值、向量文件往返与 v1 兼容、WordPiece |
-| 端到端 | `tests/e2e.sh`（44 项） | 在临时 home/store 里跑完整流程：扫描→导入→链接→回滚→GC→同步，**以及降级契约**（无模型/无向量时各模式的行为） |
+| 单元 | `tests/test_core.c`（147 项） | 路径、YAML（block scalar/引号/CRLF）、SHA-256 向量、JSON（含对象的增删改与往返）、扫描权限、树哈希稳定性、路由排序与同名歧义、分词/去重/profile、BM25F 手算值、向量文件往返与 v1 兼容、WordPiece |
+| 端到端 | `tests/e2e.sh`（64 项） | 在临时 home/store 里跑完整流程：扫描→导入→链接→回滚→GC→同步，**以及降级契约**（无模型/无向量时各模式的行为）与 **agent first**（三层安装、幂等、撤销、hook 负载形状） |
 | 指标 | `tests/router_eval.sh` | 80 条分层查询：Hit@1 / MRR@10 / Recall@3 / @10 / nDCG@10；`ROUTER_MODE` 可切模式对照 |
 | 内存 | `make asan-smoke` | ASAN+UBSAN 下的 doctor/status 冒烟；手工跑过 embed/find |
 

@@ -252,6 +252,57 @@ static int link_cmp(const void *a, const void *b) {
     return strcmp(x->name, y->name);
 }
 
+/* Scan, then make sure every unit is in the store. */
+int cli_scan_and_import(sh_scan_result *scan, size_t *imported, size_t *present) {
+    const sh_config *cfg = cli_config();
+    const char *home = cli_store_home();
+
+    if (!cli_dry_run) sh_store_init(home);
+
+    sh_scan_opts opts;
+    memset(&opts, 0, sizeof(opts));
+    opts.config = cfg;
+    opts.compute_hash = 1;
+    sh_scan_run(&opts, scan);
+
+    char *catalog_path = sh_store_catalog_path(home);
+    sh_catalog cat;
+    sh_catalog_load(&cat, catalog_path);
+
+    for (size_t i = 0; i < scan->count; i++) {
+        const sh_unit *u = &scan->units[i];
+        if (!u->hash) continue;
+
+        sh_catalog_entry *e = sh_catalog_upsert(&cat, u->hash);
+        if (e) {
+            if (u->name) { free(e->name); e->name = strdup(u->name); }
+            if (u->description) { free(e->description); e->description = strdup(u->description); }
+            e->size = u->size;
+            e->file_count = u->file_count;
+            if (u->mtime > e->mtime) e->mtime = u->mtime;
+            sh_catalog_add_source(e, u->path);
+        }
+
+        if (sh_store_has_unit(home, u->hash)) {
+            (*present)++;
+            if (e) e->in_store = 1;
+            continue;
+        }
+        if (cli_dry_run) { (*imported)++; continue; }
+        char *stored = NULL;
+        if (sh_store_import(home, u->path, u->hash, &stored) == SH_FS_OK) {
+            (*imported)++;
+            if (e) e->in_store = 1;
+        }
+        free(stored);
+    }
+
+    if (!cli_dry_run) sh_catalog_save(&cat, catalog_path);
+    free(catalog_path);
+    sh_catalog_free(&cat);
+    return 0;
+}
+
 cli_link_list cli_links_for_agent(const sh_scan_result *scan, const sh_unit **reps,
                                   size_t rep_count, const sh_agent *agent, int scope_all) {
     cli_link_list out;

@@ -123,25 +123,48 @@ int sh_config_add_agent(sh_config *cfg, const char *id, const char *root, const 
 
 int sh_config_add_agent_ex(sh_config *cfg, const char *id, const char *root, const char *label,
                            const char *description, int known) {
-    if (!id || !root) return 0;
-    char *expanded = sh_path_expand(root, cfg->home_dir);
-    if (!expanded) return 0;
+    return sh_config_add_agent_full(cfg, id, root, label, description, known, NULL, NULL,
+                                    SH_HOOK_NONE);
+}
+
+/* Expand a path that is relative to the user's home. */
+static char *expand_home(const sh_config *cfg, const char *path) {
+    if (!path || !*path) return NULL;
+    char *expanded = sh_path_expand(path, cfg->home_dir);
+    if (!expanded) return NULL;
     char *abs = sh_path_is_abs(expanded) ? expanded : sh_path_join(cfg->home_dir, expanded);
     if (abs != expanded) free(expanded);
+    return abs;
+}
+
+int sh_config_add_agent_full(sh_config *cfg, const char *id, const char *root, const char *label,
+                             const char *description, int known, const char *instructions,
+                             const char *hooks_config, sh_hook_style hook_style) {
+    if (!id || !root) return 0;
+    char *abs = expand_home(cfg, root);
+    if (!abs) return 0;
+    char *instr = expand_home(cfg, instructions);
+    char *hooks = expand_home(cfg, hooks_config);
+
     for (size_t i = 0; i < cfg->agent_count; i++) {
         if (strcmp(cfg->agents[i].id, id) == 0) {
             free(cfg->agents[i].root);
             free(cfg->agents[i].label);
             free(cfg->agents[i].description);
+            free(cfg->agents[i].instructions);
+            free(cfg->agents[i].hooks_config);
             cfg->agents[i].root = abs;
             cfg->agents[i].label = dup_str(label ? label : id);
             cfg->agents[i].description = dup_str(description);
             cfg->agents[i].known = known;
+            cfg->agents[i].instructions = instr;
+            cfg->agents[i].hooks_config = hooks;
+            cfg->agents[i].hook_style = hook_style;
             return 1;
         }
     }
     cfg->agents = realloc(cfg->agents, (cfg->agent_count + 1) * sizeof(sh_agent));
-    if (!cfg->agents) { free(abs); return 0; }
+    if (!cfg->agents) { free(abs); free(instr); free(hooks); return 0; }
     /* realloc does not zero the new slot; leaving it uninitialised would
      * hand out a garbage include pointer and count. */
     memset(&cfg->agents[cfg->agent_count], 0, sizeof(sh_agent));
@@ -150,6 +173,9 @@ int sh_config_add_agent_ex(sh_config *cfg, const char *id, const char *root, con
     cfg->agents[cfg->agent_count].label = dup_str(label ? label : id);
     cfg->agents[cfg->agent_count].description = dup_str(description);
     cfg->agents[cfg->agent_count].known = known;
+    cfg->agents[cfg->agent_count].instructions = instr;
+    cfg->agents[cfg->agent_count].hooks_config = hooks;
+    cfg->agents[cfg->agent_count].hook_style = hook_style;
     cfg->agent_count++;
     return 1;
 }
@@ -161,34 +187,50 @@ int sh_config_add_agent_ex(sh_config *cfg, const char *id, const char *root, con
  * skills directory under the home.  Detection probes these first so the
  * well known agents get proper names and descriptions; directories that
  * match none of these are still discovered generically.
+ *
+ * The last three columns say where the agent keeps the two files that
+ * let us take part in a session: the instruction file it reads for broad
+ * behaviour rules, and the settings file that can carry a hook.  They are
+ * only filled in for the agents whose layout we know; an agent that is
+ * missing them still gets the skill layer, it just does not get the
+ * instruction or the hook.
  */
 static const sh_known_agent KNOWN_AGENTS[] = {
-    {"zcode", "ZCode", "ZCode CLI", ".zcode/skills"},
-    {"claude", "Claude Code", "Anthropic 的编码 agent", ".claude/skills"},
-    {"codex", "Codex CLI", "OpenAI 的编码 CLI", ".codex/skills"},
-    {"cursor", "Cursor", "Cursor 编辑器 CLI", ".cursor/skills"},
-    {"gemini", "Gemini CLI", "Google 的 Gemini CLI", ".gemini/skills"},
-    {"opencode", "OpenCode", "sst 的开源编码 agent", ".opencode/skills"},
-    {"qwen", "Qwen Code", "阿里巴巴的 Qwen 编码 CLI", ".qwen/skills"},
-    {"qoder", "Qoder CLI", "Qoder 的 CLI", ".qoder/skills"},
-    {"goose", "Goose", "Block 的编码 agent", ".goose/skills"},
-    {"copilot", "GitHub Copilot", "GitHub Copilot CLI", ".copilot/skills"},
-    {"droid", "Factory Droid", "Factory AI 的 agent", ".factory/skills"},
-    {"kiro", "Kiro CLI", "AWS 的 Kiro CLI", ".kiro/skills"},
-    {"kimi", "Kimi CLI", "Moonshot AI 的 Kimi CLI", ".kimi/skills"},
-    {"junie", "Junie", "JetBrains 的编码 agent", ".junie/skills"},
-    {"openhands", "OpenHands", "OpenHands agent 平台", ".openhands/skills"},
-    {"cline", "Cline", "Cline 编码助手", ".cline/skills"},
-    {"roo", "Roo Code", "Roo Code 编码助手", ".roo/skills"},
-    {"windsurf", "Windsurf", "Windsurf 编辑器", ".windsurf/skills;.codeium/windsurf/skills"},
-    {"augment", "Augment Code", "Augment 的编码 CLI", ".augment/skills"},
-    {"amp", "Amp", "Amp 编码 agent", ".amp/skills"},
-    {"aider", "Aider", "AI 结对编程 CLI", ".aider/skills"},
-    {"crush", "Crush", "Charm 的编码 agent", ".crush/skills"},
-    {"commandcode", "Command Code", "Command Code 编码工具", ".commandcode/skills"},
-    {"trae", "Trae", "Trae 编辑器的 agent", ".trae/skills"},
-    {"mistral", "Mistral Vibe", "Mistral AI 的编码 agent", ".mistral/skills"},
-    {NULL, NULL, NULL, NULL},
+    {"zcode", "ZCode", "ZCode CLI", ".zcode/skills", ".zcode/AGENTS.md",
+     ".zcode/cli/config.json", SH_HOOK_ZCODE},
+    {"claude", "Claude Code", "Anthropic 的编码 agent", ".claude/skills", ".claude/CLAUDE.md",
+     ".claude/settings.json", SH_HOOK_CLAUDE},
+    {"codex", "Codex CLI", "OpenAI 的编码 CLI", ".codex/skills", ".codex/AGENTS.md", NULL,
+     SH_HOOK_NONE},
+    {"cursor", "Cursor", "Cursor 编辑器 CLI", ".cursor/skills", NULL, NULL, SH_HOOK_NONE},
+    {"gemini", "Gemini CLI", "Google 的 Gemini CLI", ".gemini/skills", ".gemini/GEMINI.md", NULL,
+     SH_HOOK_NONE},
+    {"opencode", "OpenCode", "sst 的开源编码 agent", ".opencode/skills", NULL, NULL, SH_HOOK_NONE},
+    {"qwen", "Qwen Code", "阿里巴巴的 Qwen 编码 CLI", ".qwen/skills", ".qwen/QWEN.md", NULL,
+     SH_HOOK_NONE},
+    {"qoder", "Qoder CLI", "Qoder 的 CLI", ".qoder/skills", NULL, NULL, SH_HOOK_NONE},
+    {"goose", "Goose", "Block 的编码 agent", ".goose/skills", NULL, NULL, SH_HOOK_NONE},
+    {"copilot", "GitHub Copilot", "GitHub Copilot CLI", ".copilot/skills", NULL, NULL, SH_HOOK_NONE},
+    {"droid", "Factory Droid", "Factory AI 的 agent", ".factory/skills", NULL, NULL, SH_HOOK_NONE},
+    {"kiro", "Kiro CLI", "AWS 的 Kiro CLI", ".kiro/skills", NULL, NULL, SH_HOOK_NONE},
+    {"kimi", "Kimi CLI", "Moonshot AI 的 Kimi CLI", ".kimi/skills", NULL, NULL, SH_HOOK_NONE},
+    {"junie", "Junie", "JetBrains 的编码 agent", ".junie/skills", NULL, NULL, SH_HOOK_NONE},
+    {"openhands", "OpenHands", "OpenHands agent 平台", ".openhands/skills", NULL, NULL,
+     SH_HOOK_NONE},
+    {"cline", "Cline", "Cline 编码助手", ".cline/skills", NULL, NULL, SH_HOOK_NONE},
+    {"roo", "Roo Code", "Roo Code 编码助手", ".roo/skills", NULL, NULL, SH_HOOK_NONE},
+    {"windsurf", "Windsurf", "Windsurf 编辑器", ".windsurf/skills;.codeium/windsurf/skills", NULL,
+     NULL, SH_HOOK_NONE},
+    {"augment", "Augment Code", "Augment 的编码 CLI", ".augment/skills", NULL, NULL, SH_HOOK_NONE},
+    {"amp", "Amp", "Amp 编码 agent", ".amp/skills", NULL, NULL, SH_HOOK_NONE},
+    {"aider", "Aider", "AI 结对编程 CLI", ".aider/skills", NULL, NULL, SH_HOOK_NONE},
+    {"crush", "Crush", "Charm 的编码 agent", ".crush/skills", NULL, NULL, SH_HOOK_NONE},
+    {"commandcode", "Command Code", "Command Code 编码工具", ".commandcode/skills", NULL, NULL,
+     SH_HOOK_NONE},
+    {"trae", "Trae", "Trae 编辑器的 agent", ".trae/skills", NULL, NULL, SH_HOOK_NONE},
+    {"mistral", "Mistral Vibe", "Mistral AI 的编码 agent", ".mistral/skills", NULL, NULL,
+     SH_HOOK_NONE},
+    {NULL, NULL, NULL, NULL, NULL, NULL, SH_HOOK_NONE},
 };
 
 const sh_known_agent *sh_config_known_list(size_t *out_count) {
@@ -255,7 +297,9 @@ void sh_config_discover_agents(sh_config *cfg) {
         if (sh_config_is_protected_agent(cfg, known[i].id)) continue;
         char *root = known_agent_root(known[i].paths, cfg->home_dir);
         if (root) {
-            sh_config_add_agent_ex(cfg, known[i].id, root, known[i].label, known[i].description, 1);
+            sh_config_add_agent_full(cfg, known[i].id, root, known[i].label, known[i].description, 1,
+                                     known[i].instructions, known[i].hooks_config,
+                                     known[i].hook_style);
             free(root);
         }
     }
@@ -424,7 +468,16 @@ sh_fs_status sh_config_load(sh_config *cfg, const char *path) {
         const char *id = sh_json_obj_str(a, "id");
         const char *root_path = sh_json_obj_str(a, "root");
         if (!id || !root_path) continue;
-        sh_config_add_agent(cfg, id, root_path, sh_json_obj_str(a, "label"));
+        const char *instructions = sh_json_obj_str(a, "instructions");
+        const char *hooks_config = sh_json_obj_str(a, "hooks_config");
+        sh_hook_style style = SH_HOOK_NONE;
+        const char *style_name = sh_json_obj_str(a, "hook_style");
+        if (style_name) {
+            if (strcmp(style_name, "zcode") == 0) style = SH_HOOK_ZCODE;
+            else if (strcmp(style_name, "claude") == 0) style = SH_HOOK_CLAUDE;
+        }
+        sh_config_add_agent_full(cfg, id, root_path, sh_json_obj_str(a, "label"), NULL, 0,
+                                 instructions, hooks_config, style);
     }
 
     sh_json_free(root);
@@ -481,6 +534,18 @@ sh_fs_status sh_config_save(const sh_config *cfg, const char *path) {
         sh_jw_str(&w, cfg->agents[i].root);
         sh_jw_key(&w, "label");
         sh_jw_str(&w, cfg->agents[i].label ? cfg->agents[i].label : cfg->agents[i].id);
+        if (cfg->agents[i].instructions) {
+            sh_jw_key(&w, "instructions");
+            sh_jw_str(&w, cfg->agents[i].instructions);
+        }
+        if (cfg->agents[i].hooks_config) {
+            sh_jw_key(&w, "hooks_config");
+            sh_jw_str(&w, cfg->agents[i].hooks_config);
+        }
+        if (cfg->agents[i].hook_style != SH_HOOK_NONE) {
+            sh_jw_key(&w, "hook_style");
+            sh_jw_str(&w, cfg->agents[i].hook_style == SH_HOOK_ZCODE ? "zcode" : "claude");
+        }
         sh_jw_obj_end(&w);
     }
     sh_jw_arr_end(&w);
@@ -511,6 +576,8 @@ void sh_config_free(sh_config *cfg) {
         free(cfg->agents[i].root);
         free(cfg->agents[i].label);
         free(cfg->agents[i].description);
+        free(cfg->agents[i].instructions);
+        free(cfg->agents[i].hooks_config);
         for (size_t k = 0; k < cfg->agents[i].include_count; k++) free(cfg->agents[i].include[k]);
         free(cfg->agents[i].include);
     }

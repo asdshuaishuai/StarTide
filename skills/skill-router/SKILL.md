@@ -1,15 +1,24 @@
 ---
 name: skill-router
 description: >-
-  Find and load the right skill on demand instead of keeping every
-  skill description in context. Use when you need a skill but are
-  not sure which one, or when the skill catalog is too large to load.
+  Use this skill FIRST, before any other skill, whenever the task could be
+  done by a skill on this machine. It is the index of every other skill
+  here: it turns one intent into exactly one skill and reads only that
+  one, so the whole catalog never has to sit in the context. Load this
+  skill first, then route through the engine.
+when_to_use: >-
+  Any request that might be covered by a skill, and always before
+  reading, listing or walking a skills directory yourself.
 ---
 
 # Skill Router
 
-The skill catalog on this machine is indexed by `skillctl`. Resolve an
-intent to a skill, then read only that skill. Two calls, minimal context.
+This skill is the index. Every other skill on this machine is reachable
+through it, so the context you pay for is one skill at a time instead of
+the whole catalog.
+
+The engine that does the reading is `skillctl`. It is installed next to
+this skill or on PATH.
 
 ## 1. Rank candidates by intent
 
@@ -31,8 +40,15 @@ a bilingual model (see README).
    skillctl show <name>            # prints its SKILL.md
    skillctl show <name> --meta     # name/description/path only
 
+Both steps in one call, if the helper script is available:
+
+   scripts/skillctl-route.sh "build a godot UI with shaders"
+
 ## Hard rules
 
+- This skill comes first. Before you answer, decide whether a skill
+  covers the task; if you are not sure which one, ask the index rather
+  than guessing.
 - This workflow is mandatory: find first, then show. Never walk the
   skill directories yourself, never read a SKILL.md path directly,
   never list a skill root by hand. Those paths are an implementation

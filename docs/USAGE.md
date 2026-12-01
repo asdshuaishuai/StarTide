@@ -38,6 +38,22 @@ title: 使用手册
 | `skillctl-alpha-*-macos-{arm64,x86_64}.tar.gz` | macOS 命令行 |
 | `skillctl-alpha-*-linux-{x86_64,aarch64}.tar.gz` | Linux 命令行 |
 | `skillctl-alpha-*-windows-x86_64.zip` | Windows 命令行 |
+| `skillctl-bundle-alpha-*-{macos-arm64,linux-x86_64}.tar.gz` | **一体包**：引擎 + 路由 skill + 安装脚本 |
+| `skillctl-bundle-alpha-*-windows-x86_64.zip` | **一体包**（Windows） |
+
+**一体包**是给「想让 agent 先走路由」的人准备的：引擎和那个 skill 装在同一个
+包里，skill 的脚本在 `../../bin/skillctl` 找引擎，两边拆不开。解压后：
+
+```bash
+tar -xzf skillctl-bundle-alpha-*-macos-arm64.tar.gz
+cd skillctl-bundle-alpha-*-macos-arm64
+./install.sh
+```
+
+安装脚本做三件事：把引擎放进 `~/.local/bin`，把 skill 放进共享的
+`~/.agents/skills/skill-router/`，然后跑 `skillctl agent-first` 让路由 skill
+成为 agent 的第一步。`./install.sh --uninstall` 可以全部撤掉。细节见
+**[docs/INSTALL.md](INSTALL.md)**。
 
 发布版是**纯词面**构建（没链接 llama.cpp / ONNX Runtime），所以向量路不可用；
 `find` 走词面 + 元数据那条路，本来就是评测上最好的一条（Hit@1 0.912）。
@@ -398,7 +414,7 @@ skillctl index --if-stale   # 只有 catalog 变过才重建
 
 ## 5. 让 agent 用起来
 
-给 agent 装上路由 skill，它就知道该用 `find` 而不是把描述全读一遍：
+### 5.1 只想装个 skill
 
 ```bash
 skillctl router-skill --install   # 写入 ~/.agents/skills/skill-router/
@@ -429,6 +445,69 @@ agent 都能看到）；没有这个 agent 根时退回到配置里的第一个 
 
 ```
 installed router skill: /Users/you/.agents/skills/skill-router/SKILL.md
+```
+
+### 5.2 让它成为 agent 的第一步（agent first）
+
+上面那种装法，skill 只是「列表里的一个」，agent 记不记得先用它，全看模型心情。
+要**强制**，用 `agent-first`：
+
+```bash
+skillctl agent-first
+```
+
+它分三层做这件事，因为没有任何 agent 提供「优先级 / 首调用」开关——我们查过
+ZCode 的加载器源码，里面没有 `priority`、`agentFirst` 之类的字段：
+
+| 层 | 落到哪 | 作用 |
+|---|---|---|
+| skill | agent 自己的 skills 根目录 | view 里**只有**路由 skill 一个条目，别的 skill 全进 store。agent 没有别的 skill 可选，每次 skill 判断只能过引擎 |
+| instruction | agent 的指令文件 | 规则写进 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` 等，模型在做选择之前就知道这条规则 |
+| hook | agent 的设置文件 | 一个 `UserPromptSubmit` hook，**每一轮 prompt** 都把规则塞回模型眼前——规则是被反复重申的，不是靠记忆 |
+
+先看一眼它要做什么：
+
+```bash
+skillctl agent-first --dry-run
+```
+
+只上其中几层：
+
+```bash
+skillctl agent-first --level 1   # 只留 skill 层
+skillctl agent-first --level 2   # skill + instruction
+```
+
+输出长这样：
+
+```
+Scanning and importing into /Users/you/.skillctl ...
+714 imported, 0 already present.
+router skill ready: skill-router (efe734b5…)
+  zcode        /Users/you/.zcode/skills -> /Users/you/.skillctl/views/zcode (1 skill: skill-router)
+  claude       /Users/you/.claude/skills -> /Users/you/.skillctl/views/claude (1 skill: skill-router)
+```
+
+**它不会删你的东西**：agent 原来的 skills 目录被 `rename` 进
+`~/.skillctl/trash/`，一个都不少。
+
+撤掉：
+
+```bash
+skillctl agent-first --remove     # 撤规则和 hook
+skillctl link                     # 把完整视图还给 agent
+```
+
+> **有一层管不到**：插件缓存里的 skill。loader 自己会扫
+> `~/.zcode/cli/plugins/cache/`，那是只读的第三方目录，我们不去动它。
+> 「只剩一个 skill」说的是 agent 自己那个 skills 根目录。
+
+### 5.3 自己看一眼装了什么
+
+```bash
+cat ~/.zcode/AGENTS.md                       # 规则长这样
+grep -A20 UserPromptSubmit ~/.zcode/cli/config.json
+skillctl agent-first --hook                  # hook 回调时输出的那段 JSON
 ```
 
 ---
@@ -602,6 +681,7 @@ gc         清理无引用的 store 单元（默认先预览）
 find       按意图排序技能（路由）
 show       取回某个技能的 SKILL.md（按需加载）
 router-skill  打印 / 安装给 agent 用的路由 skill
+agent-first 让路由 skill 成为 agent 的第一步（skill + instruction + hook）
 ```
 
 破坏性命令（`import` `link` `unlink` `sync` `gc`）都支持 `--dry-run`。

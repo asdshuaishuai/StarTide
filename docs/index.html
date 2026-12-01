@@ -166,7 +166,41 @@ godot-ui-designer [stored] — Design Godot UI layouts…
 
 <section>
   <div class="sec-in">
-    <h2 class="sec">04 — 桌面应用</h2>
+    <h2 class="sec">04 — 接入 agent</h2>
+    <h3 class="head">不是多一个 skill，是当第一步</h3>
+    <p class="sub">
+      StarTide 接进别的 agent，靠的<strong>就是一个 skill</strong>。但「装了一个 skill」
+      不等于「agent 会先用它」——没有任何 agent 提供优先级开关（我们查过 ZCode 的
+      加载器源码，里面没有 <code>priority</code>、<code>agentFirst</code> 之类的字段），
+      所以这层是<strong>叠</strong>出来的。
+    </p>
+    <div class="grid g2">
+      <div class="code">
+        <pre><code><span class="prompt">$ </span><span class="cmd">skillctl agent-first</span>
+  zcode        ~/.zcode/skills -&gt; ~/.skillctl/views/zcode (1 skill: skill-router)
+  claude       ~/.claude/skills -&gt; ~/.skillctl/views/claude (1 skill: skill-router)</code></pre>
+      </div>
+      <div>
+        <ul style="color:var(--fg);font-size:14.5px;padding-left:20px;">
+          <li><strong>skill 层</strong>——agent 自己的 skills 目录里<strong>只剩</strong>路由 skill。
+            别的 skill 全进 store。于是 agent 没有别的 skill 可选，每一次 skill 判断都只能过引擎。</li>
+          <li><strong>instruction 层</strong>——规则写进 agent 的指令文件
+            （<code>AGENTS.md</code> / <code>CLAUDE.md</code> / …），模型在做选择之前就知道这条规则。</li>
+          <li><strong>hook 层</strong>——注册一个 <code>UserPromptSubmit</code> hook，
+            <strong>每一轮 prompt</strong> 都把规则塞回模型眼前：规则是被反复重申的，不是靠模型记住。</li>
+        </ul>
+        <p class="muted" style="font-size:13.5px;margin-top:14px;">
+          hook 调的就是引擎自己（<code>skillctl agent-first --hook</code>），没有额外脚本要维护；
+          别人写在设置文件里的键与 hook 一行不动。
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-in">
+    <h2 class="sec">05 — 桌面应用</h2>
     <h3 class="head">四套设计语言</h3>
     <p class="sub">
       共用同一份渲染代码，差别来自一组「姿态 token」：圆角、描边、内距、
@@ -203,7 +237,7 @@ godot-ui-designer [stored] — Design Godot UI layouts…
 
 <section>
   <div class="sec-in">
-    <h2 class="sec">05 — 文档</h2>
+    <h2 class="sec">06 — 文档</h2>
     <h3 class="head">从哪开始</h3>
     <p class="sub">
       命令、输出形状与算法细节都有文档；每个结论都能追到论文或实测数字。
@@ -212,6 +246,10 @@ godot-ui-designer [stored] — Design Godot UI layouts…
       <a class="doc-link" href="{{ '/USAGE/' | relative_url }}">
         <b>使用手册</b>
         <span>安装、第一次使用、日常维护、路由工作流、排错表</span>
+      </a>
+      <a class="doc-link" href="{{ '/INSTALL/' | relative_url }}">
+        <b>安装</b>
+        <span>一体包：引擎与路由 skill 绑在一起，经典安装脚本与卸载</span>
       </a>
       <a class="doc-link" href="{{ '/CLI/' | relative_url }}">
         <b>CLI 参考</b>

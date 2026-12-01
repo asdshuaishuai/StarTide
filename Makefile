@@ -51,10 +51,17 @@ ifeq ($(UNAME),Darwin)
 LDFLAGS += -Wl,-rpath,@executable_path/../lib
 endif
 
-.PHONY: all clean test asan e2e asan-smoke gui app cross-win
+.PHONY: all clean test asan e2e asan-smoke gui app cross-win router-skill check-router-skill
 
 e2e: $(BIN)
 	./tests/e2e.sh
+
+# The embedded copy of the router skill is generated from skills/skill-router/.
+router-skill:
+	python3 scripts/embed-router-skill.py
+
+check-router-skill:
+	python3 scripts/embed-router-skill.py --check
 
 asan-smoke: asan
 	SKILLCTL_HOME=/tmp/skillctl-asan-gate ./build/skillctl_asan doctor

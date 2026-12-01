@@ -14,6 +14,9 @@ struct sh_json {
     char *str;
     double num;
     int boolean;
+    /* The text a number was written as, kept so that writing the tree
+     * back out does not reformat somebody else's settings file. */
+    char *raw;
     /* containers */
     sh_json **items;
     char **keys;
@@ -38,6 +41,7 @@ void sh_json_free(sh_json *j) {
     free(j->items);
     free(j->keys);
     free(j->str);
+    free(j->raw);
     free(j);
 }
 
@@ -199,9 +203,20 @@ static sh_json *parse_value(jparser *jp) {
         char *endp = NULL;
         double v = strtod(jp->p, &endp);
         if (endp && endp != jp->p) {
+            size_t raw_len = (size_t)(endp - jp->p);
+            char *raw = malloc(raw_len + 1);
+            if (raw) {
+                memcpy(raw, jp->p, raw_len);
+                raw[raw_len] = '\0';
+            }
             jp->p = endp;
             sh_json *j = json_new(SH_JSON_NUM);
-            if (j) j->num = v;
+            if (j) {
+                j->num = v;
+                j->raw = raw;
+            } else {
+                free(raw);
+            }
             return j;
         }
     }
@@ -242,6 +257,152 @@ const char *sh_json_obj_str(const sh_json *obj, const char *key) {
 double sh_json_obj_num(const sh_json *obj, const char *key, double fallback) {
     const sh_json *v = sh_json_obj_get(obj, key);
     return v && v->type == SH_JSON_NUM ? v->num : fallback;
+}
+
+size_t sh_json_obj_count(const sh_json *obj) {
+    return obj && obj->type == SH_JSON_OBJ ? obj->count : 0;
+}
+
+const char *sh_json_obj_key(const sh_json *obj, size_t i) {
+    if (!obj || obj->type != SH_JSON_OBJ || i >= obj->count) return NULL;
+    return obj->keys[i];
+}
+
+const sh_json *sh_json_obj_val(const sh_json *obj, size_t i) {
+    if (!obj || obj->type != SH_JSON_OBJ || i >= obj->count) return NULL;
+    return obj->items[i];
+}
+
+/* ------------------------------------------------------------- editing */
+
+sh_json *sh_json_new_obj(void) { return json_new(SH_JSON_OBJ); }
+sh_json *sh_json_new_arr(void) { return json_new(SH_JSON_ARR); }
+
+sh_json *sh_json_new_str(const char *s) {
+    sh_json *j = json_new(SH_JSON_STR);
+    if (j) j->str = strdup(s ? s : "");
+    return j;
+}
+
+sh_json *sh_json_new_bool(int value) {
+    sh_json *j = json_new(SH_JSON_BOOL);
+    if (j) j->boolean = value ? 1 : 0;
+    return j;
+}
+
+sh_json *sh_json_new_num(double value) {
+    sh_json *j = json_new(SH_JSON_NUM);
+    if (j) j->num = value;
+    return j;
+}
+
+void sh_json_obj_set(sh_json *obj, const char *key, sh_json *value) {
+    if (!obj || obj->type != SH_JSON_OBJ || !key || !value) {
+        if (value) sh_json_free(value);
+        return;
+    }
+    for (size_t i = 0; i < obj->count; i++) {
+        if (obj->keys[i] && strcmp(obj->keys[i], key) == 0) {
+            /* Putting the same value back must not free it. */
+            if (obj->items[i] != value) sh_json_free(obj->items[i]);
+            obj->items[i] = value;
+            return;
+        }
+    }
+    if (!container_push(obj, strdup(key), value)) sh_json_free(value);
+}
+
+int sh_json_obj_remove(sh_json *obj, const char *key) {
+    if (!obj || obj->type != SH_JSON_OBJ || !key) return 0;
+    for (size_t i = 0; i < obj->count; i++) {
+        if (!obj->keys[i] || strcmp(obj->keys[i], key) != 0) continue;
+        sh_json_free(obj->items[i]);
+        free(obj->keys[i]);
+        /* Close the gap so the remaining keys stay aligned with items. */
+        for (size_t k = i + 1; k < obj->count; k++) {
+            obj->keys[k - 1] = obj->keys[k];
+            obj->items[k - 1] = obj->items[k];
+        }
+        obj->count--;
+        obj->keys[obj->count] = NULL;
+        obj->items[obj->count] = NULL;
+        return 1;
+    }
+    return 0;
+}
+
+void sh_json_arr_push(sh_json *arr, sh_json *value) {
+    if (!arr || arr->type != SH_JSON_ARR || !value) {
+        if (value) sh_json_free(value);
+        return;
+    }
+    if (!container_push(arr, NULL, value)) sh_json_free(value);
+}
+
+int sh_json_arr_remove(sh_json *arr, size_t i) {
+    if (!arr || arr->type != SH_JSON_ARR || i >= arr->count) return 0;
+    sh_json_free(arr->items[i]);
+    for (size_t k = i + 1; k < arr->count; k++) arr->items[k - 1] = arr->items[k];
+    arr->count--;
+    arr->items[arr->count] = NULL;
+    return 1;
+}
+
+/* --------------------------------------------------------- serializing */
+
+static void json_write_value(const sh_json *j, sh_jbuf *b, int depth);
+
+static void json_write_indent(sh_jbuf *b, int depth) {
+    sh_jbuf_putc(b, '\n');
+    for (int i = 0; i < depth; i++) sh_jbuf_puts(b, "  ");
+}
+
+static void json_write_value(const sh_json *j, sh_jbuf *b, int depth) {
+    if (!j) { sh_jbuf_puts(b, "null"); return; }
+    switch (j->type) {
+        case SH_JSON_NULL: sh_jbuf_puts(b, "null"); break;
+        case SH_JSON_BOOL: sh_jbuf_puts(b, j->boolean ? "true" : "false"); break;
+        case SH_JSON_NUM:
+            if (j->raw) {
+                sh_jbuf_puts(b, j->raw);
+            } else {
+                char tmp[48];
+                snprintf(tmp, sizeof(tmp), "%.17g", j->num);
+                sh_jbuf_puts(b, tmp);
+            }
+            break;
+        case SH_JSON_STR: sh_jbuf_json_str(b, j->str ? j->str : ""); break;
+        case SH_JSON_ARR:
+            if (j->count == 0) { sh_jbuf_puts(b, "[]"); break; }
+            sh_jbuf_putc(b, '[');
+            for (size_t i = 0; i < j->count; i++) {
+                if (i) sh_jbuf_putc(b, ',');
+                json_write_indent(b, depth + 1);
+                json_write_value(j->items[i], b, depth + 1);
+            }
+            json_write_indent(b, depth);
+            sh_jbuf_putc(b, ']');
+            break;
+        case SH_JSON_OBJ:
+            if (j->count == 0) { sh_jbuf_puts(b, "{}"); break; }
+            sh_jbuf_putc(b, '{');
+            for (size_t i = 0; i < j->count; i++) {
+                if (i) sh_jbuf_putc(b, ',');
+                json_write_indent(b, depth + 1);
+                sh_jbuf_json_str(b, j->keys[i] ? j->keys[i] : "");
+                sh_jbuf_puts(b, ": ");
+                json_write_value(j->items[i], b, depth + 1);
+            }
+            json_write_indent(b, depth);
+            sh_jbuf_putc(b, '}');
+            break;
+    }
+}
+
+void sh_json_write(const sh_json *j, sh_jbuf *b) {
+    if (!b) return;
+    json_write_value(j, b, 0);
+    sh_jbuf_putc(b, '\n');
 }
 
 /* ------------------------------------------------------------- writing */
