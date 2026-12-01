@@ -463,7 +463,18 @@ ZCode 的加载器源码，里面没有 `priority`、`agentFirst` 之类的字�
 |---|---|---|
 | skill | agent 自己的 skills 根目录 | view 里**只有**路由 skill 一个条目，别的 skill 全进 store。agent 没有别的 skill 可选，每次 skill 判断只能过引擎 |
 | instruction | agent 的指令文件 | 规则写进 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` 等，模型在做选择之前就知道这条规则 |
-| hook | agent 的设置文件 | 一个 `UserPromptSubmit` hook，**每一轮 prompt** 都把规则塞回模型眼前——规则是被反复重申的，不是靠记忆 |
+| hook | agent 的设置文件 | 一个 `UserPromptSubmit` hook，在**每个新意图**上把规则塞回模型眼前——规则是被反复重申的，不是靠记忆 |
+
+hook 不是一个死板的复读机：它读 stdin 上的 prompt，遇到续聊（「继续」「ok」）、
+斜杠命令、以及已经在调 `skillctl` 的 prompt 就**什么都不说**。每轮都念一遍的
+规则会被模型当噪音过滤掉。
+
+**两种策略**，决定「强制」的边界：
+
+```bash
+skillctl agent-first                    # strict（默认）：agent 技能目录里只剩路由 skill
+skillctl agent-first --policy advisory  # advisory：技能目录原样不动，只写规则 + hook
+```
 
 先看一眼它要做什么：
 

@@ -51,6 +51,8 @@ static void print_help(void) {
         "  --install         with router-skill: write it into the agent root\n"
         "  --script          with router-skill: print the helper script\n"
         "  --level <1|2|3>   with agent-first: skill, +instruction, +hook\n"
+        "  --policy <p>      with agent-first: strict (take over the skills root)\n"
+        "                    or advisory (only the rule and the hook)\n"
         "  --remove          with agent-first: take the rule back out\n"
         "  --hook            with agent-first: print the hook payload (used by the agent)\n"
         "  --mode <m>        with find: auto, bm25, vector or hybrid\n"
@@ -135,6 +137,15 @@ int main(int argc, char **argv) {
             continue;
         }
         if (strcmp(a, "--mode") == 0 && i + 1 < argc) {
+            rest[rest_count++] = argv[i];
+            rest[rest_count++] = argv[++i];
+            continue;
+        }
+        if (strncmp(a, "--policy=", 9) == 0) {
+            rest[rest_count++] = argv[i];
+            continue;
+        }
+        if (strcmp(a, "--policy") == 0 && i + 1 < argc) {
             rest[rest_count++] = argv[i];
             rest[rest_count++] = argv[++i];
             continue;

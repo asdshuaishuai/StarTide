@@ -281,6 +281,31 @@ check "the hook payload carries the rule" \
 out=$(HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" find alpha)
 check "the router still reaches the skills behind it" "echo \"\$out\" | grep -q '^alpha'"
 
+# The hook must not talk over a continuation or an explicit command.
+out=$(printf '{"hook_event_name":"UserPromptSubmit","prompt":"\u7ee7\u7eed"}' | \
+      HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --hook)
+check "the hook stays quiet on a continuation" "[ -z \"\$out\" ]"
+out=$(printf '{"hook_event_name":"UserPromptSubmit","prompt":"/clear"}' | \
+      HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --hook)
+check "the hook stays quiet on a slash command" "[ -z \"\$out\" ]"
+out=$(printf '{"hook_event_name":"UserPromptSubmit","prompt":"skillctl find godot ui"}' | \
+      HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --hook)
+check "the hook stays quiet when the agent is already routing" "[ -z \"\$out\" ]"
+
+# Advisory leaves the agent's own skills alone and only changes the rule.
+# It runs in its own home, because the root above is already a link.
+ADHOME="$WORK/af-advisory"
+mkdir -p "$ADHOME/.zcode/skills/alpha"
+printf -- '---\nname: alpha\ndescription: The alpha skill\n---\n\nbody\n' \
+    > "$ADHOME/.zcode/skills/alpha/SKILL.md"
+HOME="$ADHOME" SKILLCTL_HOME="$WORK/af-advisory-store" "$BIN" agent-first --policy advisory > /dev/null
+check "advisory keeps the skills root" \
+    "[ -d '$ADHOME/.zcode/skills' ] && [ ! -L '$ADHOME/.zcode/skills' ]"
+check "advisory still writes the rule" \
+    "grep -q 'skillctl:agent-first:begin' '$ADHOME/.zcode/AGENTS.md'"
+check "advisory still registers the hook" \
+    "grep -q 'UserPromptSubmit' '$ADHOME/.zcode/cli/config.json'"
+
 # Taking it back out leaves the user's own settings alone.
 HOME="$AFHOME" SKILLCTL_HOME="$AFSTORE" "$BIN" agent-first --remove > /dev/null
 check "the rule is gone from the instruction file" \

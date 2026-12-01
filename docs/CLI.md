@@ -74,7 +74,7 @@ skillctl <command> [options]
 | `find`（别名 `route`） | 按意图排序技能（BM25F 正文 + 元数据启发式 + 可选稠密，RRF 融合）。默认输出前 8 条 | `--mode auto\|bm25\|vector\|hybrid`、`--explain`、`--rerank`、`--limit`、`--json` | 0；`--mode vector` 无向量时 1 |
 | `show`（别名 `open`） | 取回某个技能的 `SKILL.md`（按需加载）。接受名字、唯一前缀或 unit id | `--meta`（只给元信息）、`--json` | 2 = 名字歧义；1 = 读不到文件 |
 | `router-skill` | 打印（或 `--install` 写入 `~/.agents/skills/skill-router/`）路由技能本身 | `--install`、`--script` | 1 = 写不进去 |
-| `agent-first` | 让路由 skill 成为 agent 的**第一步**：skill 层（agent 根目录只留路由 skill）+ instruction 层（规则写进 `AGENTS.md` 等指令文件）+ hook 层（`UserPromptSubmit` 每轮重申规则） | `--level 1\|2\|3`、`--remove`、`--hook`、`--agent`、`--dry-run`、`--json` | 1 = 有 agent 失败 |
+| `agent-first` | 让路由 skill 成为 agent 的**第一步**：skill 层（agent 根目录只留路由 skill）+ instruction 层（规则写进 `AGENTS.md` 等指令文件）+ hook 层（`UserPromptSubmit` 在每个新意图上重申规则） | `--level 1\|2\|3`、`--policy strict\|advisory`、`--remove`、`--hook`、`--agent`、`--dry-run`、`--json` | 1 = 有 agent 失败 |
 
 ### agent first 三层
 
@@ -82,7 +82,14 @@ skillctl <command> [options]
 |---|---|---|
 | skill | agent 自己的 skills 根目录（view 里只有路由 skill 一个条目） | agent 没有别的 skill 可选，每次 skill 判断只能过引擎 |
 | instruction | agent 的指令文件：`~/.zcode/AGENTS.md`、`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`、`~/.qwen/QWEN.md` | 规则进模型上下文；写入的块由 `<!-- skillctl:agent-first:begin -->` / `end` 标记，可重复执行、原地替换，别人的内容不动 |
-| hook | `~/.zcode/cli/config.json` 的 `hooks.events.UserPromptSubmit`（ZCode）/ `~/.claude/settings.json` 的 `hooks.UserPromptSubmit`（Claude Code） | 每轮 prompt 把规则塞回模型眼前 |
+| hook | `~/.zcode/cli/config.json` 的 `hooks.events.UserPromptSubmit`（ZCode）/ `~/.claude/settings.json` 的 `hooks.UserPromptSubmit`（Claude Code） | 每个新意图把规则塞回模型眼前 |
+
+`--policy strict`（默认）替换 agent 的 skills 根目录；`--policy advisory` 只做
+instruction 与 hook 两层，agent 照旧能直接看到自己的技能。
+
+hook 读 stdin 上的 hook 负载，从中取 `prompt` 再决定说不说：空 prompt、短于 8
+字节的续聊、以 `/` 开头的命令、已经包含 `skillctl` / `skill-router` 的 prompt
+一律沉默。取不到 prompt（例如手工在终端里跑）时按「说」处理。
 
 hook 调的就是引擎自己：注册的命令是 `<引擎绝对路径> agent-first --hook`，输出
 

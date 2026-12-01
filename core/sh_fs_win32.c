@@ -878,6 +878,8 @@ void sh_dir_close(sh_dir *d) {
     free(d);
 }
 
+int sh_stdin_is_tty(void) { return _isatty(_fileno(stdin)) ? 1 : 0; }
+
 int sh_self_path(char *out, size_t cap) {
     if (!out || cap == 0) return 0;
     out[0] = '\0';

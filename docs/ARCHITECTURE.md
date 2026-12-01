@@ -89,6 +89,7 @@ skillctl agent-first
   │                  带 <!-- skillctl:agent-first:begin/end --> 标记，可重复执行
   └─ hook 层：在 agent 的设置文件里注册 UserPromptSubmit
               命令 = "<引擎绝对路径> agent-first --hook"
+              引擎读 stdin 上的 prompt，只在"新意图"时输出
               输出 = {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit",…}}
 ```
 

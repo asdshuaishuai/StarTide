@@ -293,16 +293,29 @@ skill」，而是**当 agent 的第一步**——它先于任何别的判断发�
 |---|---|---|
 | **skill** | agent 自己的 skills 根目录 | 里面**只有**路由 skill 一个条目，别的 skill 全部进 store。于是 agent 没有任何别的 skill 可选，**每一次 skill 判断都只能过引擎** |
 | **instruction** | agent 的指令文件（`AGENTS.md` / `CLAUDE.md` / …） | 把「先路由再动手」的规则写进模型上下文，模型在做任何选择之前就知道这条规则 |
-| **hook** | agent 的设置文件 | 注册一个 `UserPromptSubmit` hook，**每一轮 prompt** 都把规则塞回模型眼前——规则是被反复重申的，不是靠模型自己记住 |
+| **hook** | agent 的设置文件 | 注册一个 `UserPromptSubmit` hook，在每个**新意图**上把规则塞回模型眼前——规则是被重申的，不是靠模型自己记住 |
+
+hook 会读 stdin 上那条 prompt 再决定说不说：续聊（「继续」「ok」）、斜杠命令、
+以及已经在调 `skillctl` 的 prompt 一律**保持沉默**。每轮都念一遍的规则，模型
+会当噪音过滤掉；只在需要时出现，它才有分量。
 
 一条命令装齐：
 
 ```bash
-skillctl agent-first            # 三层全上（默认）
-skillctl agent-first --level 1  # 只留 skill 层
-skillctl agent-first --level 2  # skill + instruction
-skillctl agent-first --remove   # 全部撤掉
+skillctl agent-first                    # 三层全上（默认 strict）
+skillctl agent-first --policy advisory  # 不动 agent 的技能目录，只写规则 + hook
+skillctl agent-first --level 1          # 只留 skill 层
+skillctl agent-first --level 2          # skill + instruction
+skillctl agent-first --remove           # 全部撤掉
 ```
+
+`strict` 与 `advisory` 的区别就是「强制」的边界：
+
+| | strict（默认） | advisory |
+|---|---|---|
+| agent 自己技能目录里还有什么 | 只有路由 skill | 原样不动 |
+| 模型选 skill 时能不能绕过引擎 | 不能 | 能，但被规则明确要求不要 |
+| 适合 | 想让路由成为唯一入口 | 想保留直接访问、只加一层提示 |
 
 命令会自己认每个 agent 的指令文件在哪、hook 该写进哪个设置文件（ZCode 是
 `~/.zcode/cli/config.json` 的 `hooks.events`，Claude Code 是

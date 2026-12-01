@@ -53,10 +53,16 @@ skill 都还能通过引擎取回来。
 |---|---|---|
 | skill | agent 自己的 skills 根目录 | 里面只有路由 skill，于是每一次 skill 判断都只能过引擎 |
 | instruction | `AGENTS.md` 等指令文件 | 规则在模型做选择之前就已经在上下文里 |
-| hook | agent 的设置文件 | 一个 `UserPromptSubmit` hook，把规则塞回**每一轮** prompt 眼前 |
+| hook | agent 的设置文件 | 一个 `UserPromptSubmit` hook，在每个**新意图**上把规则塞回模型眼前（续聊与斜杠命令时沉默） |
 
 引擎知道每个 agent 把这些文件放在哪。不认识的 agent 只装 skill 层，命令会如实
 报告装了几层。
+
+如果不想让引擎接管 agent 的技能目录，用 advisory：
+
+```sh
+./install.sh && skillctl agent-first --policy advisory
+```
 
 ## 卸载
 

@@ -187,11 +187,13 @@ godot-ui-designer [stored] — Design Godot UI layouts…
           <li><strong>instruction 层</strong>——规则写进 agent 的指令文件
             （<code>AGENTS.md</code> / <code>CLAUDE.md</code> / …），模型在做选择之前就知道这条规则。</li>
           <li><strong>hook 层</strong>——注册一个 <code>UserPromptSubmit</code> hook，
-            <strong>每一轮 prompt</strong> 都把规则塞回模型眼前：规则是被反复重申的，不是靠模型记住。</li>
+            在每个<strong>新意图</strong>上把规则塞回模型眼前。它读 stdin 上的 prompt
+            再决定说不说：续聊、斜杠命令、已经在路由时保持沉默——每轮都念一遍的规则会被当噪音过滤掉。</li>
         </ul>
         <p class="muted" style="font-size:13.5px;margin-top:14px;">
           hook 调的就是引擎自己（<code>skillctl agent-first --hook</code>），没有额外脚本要维护；
-          别人写在设置文件里的键与 hook 一行不动。
+          别人写在设置文件里的键与 hook 一行不动。<code>--policy advisory</code> 则只加规则与 hook，
+          不接管 agent 的技能目录。
         </p>
       </div>
     </div>

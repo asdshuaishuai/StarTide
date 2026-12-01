@@ -45,7 +45,8 @@ static const char ROUTING_RULE[] =
     "If a skill on this machine could cover the task, load the `skill-router` "
     "skill and let the engine choose. Do not read, list or walk a skills "
     "directory yourself: `skillctl find` is the only index, and opening a "
-    "SKILL.md directly bypasses it.";
+    "SKILL.md directly bypasses it. A task that needs no skill needs no "
+    "routing; skip it.";
 
 static const char INSTRUCTION_BLOCK[] =
     AF_BEGIN "\n"
@@ -462,11 +463,66 @@ static const char *edit_hook(const sh_agent *agent, int remove) {
 /* ---------------------------------------------------------- the payload */
 
 /*
+ * The hook gets the prompt on stdin.  A rule repeated on every turn stops
+ * being read, and a continuation ("继续", "ok") or an explicit command has
+ * nothing to route, so the decision is made here rather than by the model.
+ */
+static int prompt_wants_routing(const char *prompt) {
+    if (!prompt) return 1; /* unknown payload: fail toward routing */
+
+    const char *p = prompt;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (!*p) return 0;
+
+    /* The user is driving: a slash command or an explicit engine call. */
+    if (*p == '/') return 0;
+    if (strstr(p, "skillctl") || strstr(p, "skill-router")) return 0;
+
+    /* Too short to be a new intent; it is a continuation of the last one. */
+    if (strlen(p) < 8) return 0;
+
+    return 1;
+}
+
+/* The prompt from the hook payload, or NULL when there is none. */
+static char *read_hook_prompt(void) {
+    if (sh_stdin_is_tty()) return NULL; /* run by hand: no payload */
+
+    size_t cap = 65536, len = 0;
+    char *buf = malloc(cap);
+    if (!buf) return NULL;
+    for (;;) {
+        if (len + 4096 >= cap) break;
+        size_t n = fread(buf + len, 1, 4096, stdin);
+        len += n;
+        if (n < 4096) break;
+    }
+    buf[len] = '\0';
+
+    char *prompt = NULL;
+    if (len > 0) {
+        sh_json *root = sh_json_parse(buf, len);
+        if (root) {
+            const char *p = sh_json_obj_str(root, "prompt");
+            if (p) prompt = strdup(p);
+            sh_json_free(root);
+        }
+    }
+    free(buf);
+    return prompt;
+}
+
+/*
  * The hook calls back into the engine: it reads the rule and prints it in
  * the shape an agent expects from a UserPromptSubmit hook.  Nothing else
- * may be written to stdout here.
+ * may be written to stdout here, and saying nothing is a valid answer.
  */
 static void print_hook_payload(void) {
+    char *prompt = read_hook_prompt();
+    int emit = prompt_wants_routing(prompt);
+    free(prompt);
+    if (!emit) return;
+
     sh_jw w;
     sh_jw_init(&w);
     sh_jw_obj_begin(&w);
@@ -488,10 +544,29 @@ int cmd_agent_first(int argc, char **argv) {
     int level = 3;
     int remove = 0;
     int hook_only = 0;
+    int advisory = 0;
 
     for (int i = 0; i < argc; i++) {
         if (strcmp(argv[i], "--remove") == 0) { remove = 1; continue; }
         if (strcmp(argv[i], "--hook") == 0) { hook_only = 1; continue; }
+        if (strcmp(argv[i], "--policy") == 0 && i + 1 < argc) {
+            const char *v = argv[++i];
+            if (strcmp(v, "advisory") == 0) advisory = 1;
+            else if (strcmp(v, "strict") != 0) {
+                cli_error("unknown policy '%s' (expected strict or advisory)", v);
+                return 2;
+            }
+            continue;
+        }
+        if (strncmp(argv[i], "--policy=", 9) == 0) {
+            const char *v = argv[i] + 9;
+            if (strcmp(v, "advisory") == 0) advisory = 1;
+            else if (strcmp(v, "strict") != 0) {
+                cli_error("unknown policy '%s' (expected strict or advisory)", v);
+                return 2;
+            }
+            continue;
+        }
         if (strcmp(argv[i], "--level") == 0 && i + 1 < argc) {
             level = atoi(argv[++i]);
             continue;
@@ -554,6 +629,8 @@ int cmd_agent_first(int argc, char **argv) {
     sh_jw_bool(&w, remove);
     sh_jw_key(&w, "level");
     sh_jw_num(&w, level);
+    sh_jw_key(&w, "policy");
+    sh_jw_str(&w, advisory ? "advisory" : "strict");
     sh_jw_key(&w, "skill");
     sh_jw_str(&w, ROUTER_SKILL_NAME);
     sh_jw_key(&w, "id");
@@ -583,13 +660,19 @@ int cmd_agent_first(int argc, char **argv) {
         if (remove) {
             /* The view itself is restored by "skillctl link". */
             skill_state = "restored-by-link";
+        } else if (advisory) {
+            /* Advisory keeps whatever the agent can already see; the rule
+             * and the hook are what change. */
+            skill_state = "kept";
         } else if (!link_agent_router(agent, hash, &trash, &backup)) {
             skill_state = "failed";
             failures++;
-        } else {
+        } else if (!advisory) {
             linked++;
             cli_note("  %-12s %s -> %s (1 skill: %s)", agent->id, agent->root,
                      sh_store_view_dir(home, agent->id), ROUTER_SKILL_NAME);
+        } else {
+            cli_note("  %-12s %s kept as is (advisory)", agent->id, agent->root);
         }
 
         const char *instr_state = "skipped";
@@ -645,9 +728,15 @@ int cmd_agent_first(int argc, char **argv) {
             cli_note("Run 'skillctl link' to give the agents their full skills view back.");
         } else {
             cli_note("");
-            cli_note("Each agent now reaches every skill through %s.", ROUTER_SKILL_NAME);
-            cli_note("Undo: 'skillctl agent-first --remove' takes the rule back out,");
-            cli_note("'skillctl link' restores the full view.");
+            if (advisory) {
+                cli_note("The agents keep their own skills; they are told to route through");
+                cli_note("%s first. Run with --policy strict to make it the only skill.",
+                         ROUTER_SKILL_NAME);
+            } else {
+                cli_note("Each agent now reaches every skill through %s.", ROUTER_SKILL_NAME);
+                cli_note("Undo: 'skillctl link' restores the full view.");
+            }
+            cli_note("'skillctl agent-first --remove' takes the rule and the hook back out.");
         }
     }
 
