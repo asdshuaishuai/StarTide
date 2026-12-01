@@ -102,8 +102,9 @@ gui:
 cross-win:
 	@mkdir -p build-win
 	x86_64-w64-mingw32-gcc -std=c99 -O2 -Wall -Wextra -Wno-unused-parameter -Icore \
+		-DSKILLCTL_NO_ONNX -DSKILLCTL_NO_LLAMA \
 		-o build-win/skillctl.exe \
-		$(filter-out core/sh_fs_posix.c,$(CORE_SRC)) $(CLI_SRC)
+		$(filter-out core/sh_fs_posix.c,$(wildcard core/*.c)) $(CLI_SRC)
 	@echo "built build-win/skillctl.exe"
 
 # Build the StarTide desktop app (gpui-kit shell over the C engine).

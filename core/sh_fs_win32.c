@@ -881,9 +881,20 @@ void sh_dir_close(sh_dir *d) {
 int sh_self_path(char *out, size_t cap) {
     if (!out || cap == 0) return 0;
     out[0] = '\0';
-    DWORD n = GetModuleFileNameA(NULL, out, (DWORD)cap);
-    if (n == 0 || n >= cap) return 0;
-    out[n] = '\0';
+
+    /* The wide API, because a home directory with a non-ASCII name is
+     * common and the ANSI variant would mangle it. */
+    wchar_t wide[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(NULL, wide, (DWORD)(sizeof(wide) / sizeof(wide[0])));
+    if (n == 0 || n >= sizeof(wide) / sizeof(wide[0])) return 0;
+    wide[n] = L'\0';
+
+    char *utf8 = utf8_dup(wide);
+    if (!utf8) return 0;
+    size_t len = strlen(utf8);
+    if (len >= cap) { free(utf8); return 0; }
+    memcpy(out, utf8, len + 1);
+    free(utf8);
     return 1;
 }
 
