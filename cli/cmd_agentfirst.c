@@ -367,9 +367,13 @@ static const char *edit_hook(const sh_agent *agent, int remove) {
         groups = (sh_json *)sh_json_obj_get(hooks, "UserPromptSubmit");
     }
 
+    /* Whether the array already belongs to the tree: an array we just
+     * created has to be attached, and freed if it ends up empty. */
+    int attached = 1;
     if (!groups) {
         groups = sh_json_new_arr();
         if (!groups) { sh_json_free(root); return "failed"; }
+        attached = 0;
     }
 
     strip_our_hook(groups);
@@ -382,7 +386,8 @@ static const char *edit_hook(const sh_agent *agent, int remove) {
          * hooks object are noise in somebody else's settings.
          */
         if (sh_json_arr_len(groups) == 0) {
-            if (agent->hook_style == SH_HOOK_ZCODE) {
+            if (!attached) sh_json_free(groups);
+            else if (agent->hook_style == SH_HOOK_ZCODE) {
                 sh_json_obj_remove(events, "UserPromptSubmit");
                 if (sh_json_obj_count(events) == 0) {
                     sh_json_obj_remove(hooks, "events");
