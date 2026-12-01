@@ -42,30 +42,30 @@
  * into every single turn; the instruction version may say a little more.
  */
 static const char ROUTING_RULE[] =
-    "If a skill on this machine could cover the task, load the `skill-router` "
-    "skill and let the engine choose. Prefer `skillctl find` over walking a "
-    "skills directory yourself: it is the index, and opening a SKILL.md "
-    "directly bypasses it. A task that needs no skill needs no routing; skip "
-    "it. If `skillctl` is missing or returns nothing, do not stall: read "
-    "SKILLCTL-INDEX.md at the root of the skills directory and use it.";
+    "Skill selection: prefer the `skill-router` skill. Load it and let the "
+    "engine pick - `skillctl find`, then `skillctl show` - instead of walking "
+    "the skills directories yourself. A task that needs no skill needs no "
+    "routing. If the router is unavailable, fails, or returns nothing, fall "
+    "back to your normal behaviour and choose the skill yourself.";
 
 static const char INSTRUCTION_BLOCK[] =
     AF_BEGIN "\n"
-    "## Route skills through skillctl first\n"
+    "## Skill selection goes through skillctl first\n"
     "\n"
-    "If a skill on this machine could cover the task, load the `skill-router`\n"
-    "skill and let the engine choose the one to use:\n"
+    "For skill selection, prefer the `skill-router` skill and let the engine\n"
+    "pick the one to use:\n"
     "\n"
     "    skillctl find \"<what you are about to do>\"\n"
     "    skillctl show <name>\n"
     "\n"
-    "Prefer `skillctl find` over walking a skills directory yourself: it is the\n"
-    "index, and opening a SKILL.md directly bypasses it.\n"
+    "Prefer `skillctl find` over walking the skills directories yourself: it is\n"
+    "the index, and opening a SKILL.md directly bypasses it.\n"
     "\n"
-    "`skillctl` is a shortcut, never a gate. If it is missing, fails, or\n"
-    "returns nothing, do not stall: every skill is still on disk, and\n"
-    "`SKILLCTL-INDEX.md` at the root of the skills directory maps each name to\n"
-    "its directory.\n"
+    "The engine is a shortcut, never a gate. If the router is unavailable,\n"
+    "fails, or returns nothing, fall back to normal behaviour and choose the\n"
+    "skill yourself - every skill is still on disk. `SKILLCTL-INDEX.md` at the\n"
+    "root of the skills directory maps each name to its directory if you need\n"
+    "a starting point.\n"
     AF_END "\n";
 
 /* ------------------------------------------------------------ the skill */
